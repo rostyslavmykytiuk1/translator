@@ -137,6 +137,7 @@ def split_clauses(sentence: str, too_long) -> list[str]:
 
 _MARK_BASE = 0xF0000  # supplementary private-use area: never a sentence or clause mark
 _MARK = re.compile("[\U000F0000-\U000FFFFD]")
+_MARK_LIMIT = 0xFFFFD - _MARK_BASE + 1  # marks available for one line
 
 
 def mark_protected(text: str) -> tuple[str, list[str]]:
@@ -146,6 +147,9 @@ def mark_protected(text: str) -> tuple[str, list[str]]:
     originals: list[str] = []
 
     def repl(m: re.Match) -> str:
+        if len(originals) >= _MARK_LIMIT:  # tens of thousands on one line: the rest as text
+            return m.group(0).replace("<", "‹").replace(">", "›") if m.group(0)[0] == "<" \
+                else m.group(0)
         originals.append(m.group(0))
         return chr(_MARK_BASE + len(originals) - 1)
 
@@ -174,11 +178,14 @@ def placeholders(text: str, originals: list[str], used: int = 0) -> tuple[str, d
     return _MARK.sub(repl, text), mapping
 
 
-def restore(text: str, mapping: dict[str, str]) -> tuple[str, list[str]]:
+def restore(text: str, mapping: dict[str, str]) -> tuple[str, list[str], list[str]]:
     """Put the originals back in one pass (an original that looks like a placeholder is
-    never replaced again); returns the text and the placeholders missing from it."""
+    never replaced again). Placeholders the model wrote that the source did not have are
+    removed. Returns the text, the placeholders missing from it and the unexpected ones."""
     missing = [ph for ph in mapping if ph not in text]
-    return re.sub(r"<ph\d>", lambda m: mapping.get(m.group(0), m.group(0)), text), missing
+    unexpected = [m for m in re.findall(r"<ph\d>", text) if m not in mapping]
+    text = re.sub(r"<ph\d>", lambda m: mapping.get(m.group(0), ""), text)
+    return re.sub(r"  +", " ", text).strip(), missing, unexpected
 
 
 def shared_strings(a: str, b: str) -> list[str]:

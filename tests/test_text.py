@@ -66,8 +66,10 @@ def protect(text, used=0):
 def test_protect_and_restore():
     text, mapping = protect("See https://x.org/a?b=1, mail me@x.org or type <term>.")
     assert text == "See <ph1>, mail <ph2> or type <ph3>."
-    back, missing = restore(text, mapping)
+    back, missing, unexpected = restore(text, mapping)
     assert back == "See https://x.org/a?b=1, mail me@x.org or type <term>." and not missing
+    assert restore("See <ph1> <ph7>.", mapping)[0::2] == ("See https://x.org/a?b=1 .",
+                                                          ["<ph7>"])
     assert restore("See <ph1>.", mapping)[1] == ["<ph2>", "<ph3>"]
     # placeholders continue after the ones already used; URLs stop at non-ASCII text
     text, mapping = protect("访问www.a.cn了解", used=2)
@@ -108,3 +110,10 @@ def test_abbreviations_after_brackets_and_quotes():
         "Some fruit (e.g. apples) is sweet.", "Next."]
     assert split_sentences('He met ("Dr. Smith") there. Then left.', EN) == [
         'He met ("Dr. Smith") there.', "Then left."]
+
+
+def test_marking_stops_safely_on_huge_lines():
+    line = " ".join(f"a{i}@x.org" for i in range(70_000)) + " <term>"
+    marked, originals = mark_protected(line)
+    assert len(originals) == 65534 and "a69999@x.org" in marked and "‹term›" in marked
+    assert unmark(marked, originals) == line.replace("<term>", "‹term›")

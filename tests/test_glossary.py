@@ -70,3 +70,12 @@ def test_terms_ending_in_punctuation_are_found():
 def test_capitalized_headwords_match_any_case():
     g = Glossary([Entry("Invoice", "发票")])
     assert [m.target for m in g.apply("Send the invoice.", "en", EN)[1]] == ["发票"]
+
+
+def test_case_rules_per_word_and_for_exact_entries():
+    g = Glossary([Entry("Go", "去", exact=True), Entry("New York", "纽约"),
+                  Entry("invoice", "发票", exact=True)])
+    assert g.apply("I go home.", "en", EN) == ("I go home.", [])
+    assert [m.target for m in g.apply("we love new york", "en", EN)[1]] == ["纽约"]
+    text, matches = g.apply("Invoice due, invoice paid.", "en", EN)
+    assert text == "<ph1> due, <ph2> paid." and len(matches) == 2

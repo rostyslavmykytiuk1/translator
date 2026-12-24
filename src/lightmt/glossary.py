@@ -48,15 +48,22 @@ def load_glossary(path: str | Path) -> list[Entry]:
     return entries
 
 
-def _pattern(term: str, rules: Any) -> re.Pattern:
-    """Languages with spaces: whole words, in any case, except a term with a capital letter
-    after its first character ("US", "iPhone"), which matches only as written, so "US" does
-    not match "us". Languages without spaces: substring."""
+def _pattern(term: str, rules: Any, exact: bool = False) -> re.Pattern:
+    """Languages without spaces: the term anywhere, as written. Languages with spaces: whole
+    words. A normal entry matches in any case, unless one of its words has a capital after
+    its first letter ("US", "iPhone"): then only as written, so "US" does not match "us".
+    An exact entry matches as written, except that a lowercase first letter may be a
+    capital (at the start of a sentence), so exact "Go" does not match "go"."""
     body = re.escape(term).replace(r"\ ", r"\s+")
-    if get(rules, "spaces"):
-        flags = 0 if any(c.isupper() for c in term[1:]) else re.IGNORECASE
-        return re.compile(r"(?<!\w)" + body + r"(?!\w)", flags)
-    return re.compile(body)
+    if not get(rules, "spaces"):
+        return re.compile(body)
+    flags = re.IGNORECASE
+    if exact or any(c.isupper() for w in term.split() for c in w[1:]):
+        flags = 0
+        if exact and term[0].islower():
+            body = f"[{re.escape(term[0])}{re.escape(term[0].upper())}]" + re.escape(term[1:]) \
+                .replace(r"\ ", r"\s+")
+    return re.compile(r"(?<!\w)" + body + r"(?!\w)", flags)
 
 
 def _keys(text: str, spaces: bool) -> set[str]:
@@ -78,7 +85,7 @@ class Glossary:
                             reverse=True):
                 term = e.en if src == "en" else e.other
                 first = (re.findall(r"\w+", term.lower()) or [term[:1]])[0] if spaces else term[0]
-                index.setdefault(first, []).append((e, _pattern(term, src_rules)))
+                index.setdefault(first, []).append((e, _pattern(term, src_rules, e.exact)))
             self._index[(src, spaces)] = index
         return self._index[(src, spaces)], spaces
 

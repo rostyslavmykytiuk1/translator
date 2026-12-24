@@ -28,7 +28,6 @@ from omegaconf import OmegaConf
 
 from lightmt.config import (
     Config,
-    TrainConfig,
     config_from_yaml,
     config_to_yaml,
     load_config,
@@ -201,11 +200,8 @@ def train(cfg: Config, data_dir: Path) -> Path:
         new = _flat(OmegaConf.to_container(OmegaConf.structured(cfg)))
         old = _flat(OmegaConf.to_container(OmegaConf.structured(saved)))
         old_max_tokens = saved.train.max_tokens
-        default = TrainConfig()
-        for key in RESUME_SETTINGS:  # given on resume (not the default): replaces the saved one
-            if getattr(tc, key) != getattr(default, key):
-                setattr(saved.train, key, getattr(tc, key))
-        new.update({f"train.{k}": getattr(saved.train, k) for k in RESUME_SETTINGS})
+        for key in RESUME_SETTINGS:  # the resume command's values replace the saved ones
+            setattr(saved.train, key, getattr(tc, key))
         changed = [f"{k} {old[k]} -> {new[k]}" for k in sorted(new) if new[k] != old.get(k)]
         cfg, tc = saved, saved.train
         log.info("resuming from %s at update %d", last, state["state"]["update"])

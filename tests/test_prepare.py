@@ -151,6 +151,8 @@ def test_large_documents_are_not_put_whole_into_held_out_sets(tmp_path):
     stats = prepare(cfg)
     assert stats["dev_pairs"] <= 20 and stats["test_pairs"] <= 20
     assert stats["counts"]["dropped: empty side"] == 1
+    missing = stats["counts"].get("held-out pairs missing: documents too large for the sets", 0)
+    assert missing == 40 - stats["dev_pairs"] - stats["test_pairs"]
 
 
 def test_placeholders_never_end_up_on_one_side():

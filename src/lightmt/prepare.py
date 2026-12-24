@@ -222,6 +222,9 @@ def prepare(cfg: Config, out_dir: str | Path | None = None, seed: int = 1234) ->
         raise PrepareError(f"only {len(candidates)} unique pairs: fewer than the development "
                            "and test sets need (data.dev_size, data.test_size)")
     dev, test = pick_held_out(candidates, docs, n_dev, cfg.data.test_size, rng)
+    short = n_dev + cfg.data.test_size - len(dev) - len(test)
+    if short > 0:  # whole documents only: some were too large to fit
+        counts["held-out pairs missing: documents too large for the sets"] = short
     held = set(h_en[dev].tolist()) | set(h_xx[dev].tolist())
     held |= set(h_en[test].tolist()) | set(h_xx[test].tolist())
     exclude = list(cfg.data.exclude)

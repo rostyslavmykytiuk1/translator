@@ -83,3 +83,10 @@ def test_every_url_of_a_long_line_survives(exported):
     out = t.translate_with_report(line, to="en")
     assert all(f"https://a.cn/{i}?b={i}" in out.text for i in range(11))
     assert not [w for w in out.warnings if "lost" in w]
+
+
+def test_invented_placeholders_are_removed_with_a_warning(exported):
+    t = Translator(exported)
+    t._run = lambda segments, beam: [(s.pieces[1:] + ["<ph7>"], False) for s in segments]
+    out = t.translate_with_report("猫看狗。", to="en")
+    assert "<ph7>" not in out.text and any("did not have" in w for w in out.warnings)

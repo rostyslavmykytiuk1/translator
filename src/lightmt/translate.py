@@ -106,8 +106,11 @@ class Translator:
                 # then numbers its own placeholders
                 line, originals = mark_protected(line)
                 idx = []
+                def too_long(part: str, originals=originals) -> bool:  # counted as sent
+                    return self._too_long(placeholders(part, originals)[0])
+
                 for sentence in split_sentences(line, self.languages[src]):
-                    for part in split_clauses(sentence, self._too_long):
+                    for part in split_clauses(sentence, too_long):
                         idx.append(len(segments))
                         segments.append(self._segment(part, originals, src, to,
                                                       terms[n] if terms else []))
@@ -193,7 +196,7 @@ class Translator:
     def _finish(self, seg: _Segment, output: tuple[list[str], bool], to: str):
         pieces, cut = output
         text = self.sp.decode_pieces(pieces).strip()
-        text, missing = restore(text, seg.mapping)
+        text, missing, unexpected = restore(text, seg.mapping)
         warnings = []
         if seg.input_cut:
             warnings.append(f"input too long for the model and cut: {seg.source!r}")
@@ -201,6 +204,9 @@ class Translator:
             warnings.append(f"output reached the length limit and may be cut: {seg.source!r}")
         for ph in missing:
             warnings.append(f"lost in translation: {seg.mapping[ph]!r} (in {seg.source!r})")
+        if unexpected:
+            warnings.append(f"the model wrote placeholders the input did not have (removed): "
+                            f"{seg.source!r}")
         for m in seg.matches:
             if not m.exact and not term_found(m.target, text, self.languages[to]):
                 warnings.append(f"glossary term not used: {m.target!r} (in {seg.source!r})")

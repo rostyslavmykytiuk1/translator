@@ -41,9 +41,9 @@ Text in your field is worth several times as many general pairs, so several file
 ## 3. Design overview
 
 ```
-your text ─► lines ─► normalize ─► URLs, e-mails protected ─► sentences ─► placeholders
+your text ─► lines ─► normalize ─► URLs, e-mails protected ─► sentences (clauses if long)
                                                                                   │
-                                                                     glossary terms appended
+                    placeholders for URLs, e-mails and exact glossary terms; other terms appended
                                                                                   │
                                        SentencePiece tokens + target tag <2en> or <2xx>
                                                                                   ▼
