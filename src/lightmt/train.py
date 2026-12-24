@@ -13,6 +13,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import platform
 import random
 import subprocess
@@ -169,6 +170,8 @@ def main(argv: list[str] | None = None) -> Path:
 
 
 def train(cfg: Config, data_dir: Path) -> Path:
+    # batches change shape all the time: growable memory segments fragment less
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     tc = cfg.train
     run_dir = Path(tc.out_dir) / tc.run_name
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -237,7 +240,7 @@ def train(cfg: Config, data_dir: Path) -> Path:
     started, window_tokens, window_loss, window_start = time.time(), 0, 0.0, time.time()
     while not s["done"]:
         batches = make_batches(sizes, tc.max_tokens, tc.seed, s["epoch"])
-        dataset = BatchDataset(data, batches, data_dir / "spm.model", cfg.terms,
+        dataset = BatchDataset(data, batches, sizes, data_dir / "spm.model", cfg.terms,
                                cfg.languages, tc.seed, s["epoch"])
         sampler = range(s["batch"], len(batches))
         # its own generator: creating a loader must not draw from the RNG that dropout uses,

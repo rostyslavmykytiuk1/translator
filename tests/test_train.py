@@ -55,15 +55,19 @@ def test_batches_hold_both_directions_tags_and_terms(toy_data):
     cfg, data_dir = toy_data
     data = PreparedData(data_dir)
     tok = Tokenizer(data_dir / "spm.model")
-    batches = make_batches(example_sizes(data), 400, cfg.train.seed, 0)
+    sizes = example_sizes(data)
+    batches = make_batches(sizes, 400, cfg.train.seed, 0)
     cfg.terms.fraction = 1.0
-    ds = BatchDataset(data, batches, data_dir / "spm.model", cfg.terms, cfg.languages,
+    ds = BatchDataset(data, batches, sizes, data_dir / "spm.model", cfg.terms, cfg.languages,
                       cfg.train.seed, 0)
     tags = {tok.piece_id(tag("en")), tok.piece_id(tag("zh"))}
     seen_tags, with_terms = set(), 0
     for b in range(len(ds)):
         src, tgt_in, tgt_out = ds[b]
         assert (tgt_in[:, 0] == BOS_ID).all()
+        planned = int(sizes[batches[b]].max())  # terms never make a batch exceed its plan
+        assert src.shape[1] <= planned and tgt_out.shape[1] <= planned
+        assert src.numel() <= 400 and tgt_out.numel() <= 400
         for row_src, row_out in zip(src.tolist(), tgt_out.tolist(), strict=True):
             seen_tags.add(row_src[0])
             assert row_src[0] in tags and EOS_ID in row_src and EOS_ID in row_out

@@ -45,13 +45,18 @@ class PreparedData:
         return self.ids[lang][a:b].astype(np.int64).tolist()
 
 
-def example_sizes(data: PreparedData) -> np.ndarray:
-    """Padded size of every example: the longer of source (+ tag, end) and target (+ end)."""
+TERM_ROOM = 8  # source tokens planned for glossary terms in every example
+
+
+def example_sizes(data: PreparedData, term_room: int = TERM_ROOM) -> np.ndarray:
+    """Planned padded size of every example: the longer of the source (+ tag, end and room
+    for terms) and the target (+ end). Terms are only added where they fit this plan, so a
+    batch never grows past max_tokens."""
     en = data.lengths["en"][data.rows]
     xx = data.lengths[data.lang][data.rows]
     sizes = np.empty(2 * len(data.rows), np.int32)
-    sizes[0::2] = np.maximum(en + 2, xx + 1)
-    sizes[1::2] = np.maximum(xx + 2, en + 1)
+    sizes[0::2] = np.maximum(en + 2 + term_room, xx + 1)
+    sizes[1::2] = np.maximum(xx + 2 + term_room, en + 1)
     return sizes
 
 
@@ -115,9 +120,9 @@ class TermSampler:
 class BatchDataset(torch.utils.data.Dataset):
     """Item b is batch b of one epoch, already padded: (src, tgt_in, tgt_out)."""
 
-    def __init__(self, data: PreparedData, batches: list[np.ndarray], spm_file: Path,
-                 term_cfg, languages: dict, seed: int, epoch: int):
-        self.data, self.batches = data, batches
+    def __init__(self, data: PreparedData, batches: list[np.ndarray], sizes: np.ndarray,
+                 spm_file: Path, term_cfg, languages: dict, seed: int, epoch: int):
+        self.data, self.batches, self.sizes = data, batches, sizes
         self.spm_file, self.term_cfg, self.languages = spm_file, term_cfg, languages
         self.seed, self.epoch = seed, epoch
         self._sampler = None  # built in each worker process
@@ -133,6 +138,7 @@ class BatchDataset(torch.utils.data.Dataset):
             self._term = tok.piece_id(TERM)
         rng = np.random.default_rng([self.seed, self.epoch, b])
         lang = self.data.lang
+        budget = int(self.sizes[self.batches[b]].max())  # the batch's planned length
         srcs, tgts = [], []
         for k in self.batches[b].tolist():
             pair = int(self.data.rows[k // 2])
@@ -142,7 +148,8 @@ class BatchDataset(torch.utils.data.Dataset):
             seq = [self._tags[tgt_lang]] + src
             if rng.random() < self.term_cfg.fraction:
                 for term in self._sampler.sample(tgt, tgt_lang, rng):
-                    seq += [self._term] + term
+                    if len(seq) + len(term) + 2 <= budget:  # mark, term, final </s>
+                        seq += [self._term] + term
             srcs.append(seq + [EOS_ID])
             tgts.append(tgt)
         return collate(srcs, tgts)
