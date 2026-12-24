@@ -23,7 +23,7 @@ import torch
 
 from lightmt.model import LN_EPS, Transformer, build_model, sinusoids
 from lightmt.text import BOS, EOS, PAD, PLACEHOLDERS, TERM, UNK, tag
-from lightmt.tokenizer import BOS_ID, EOS_ID, Tokenizer
+from lightmt.tokenizer import BOS_ID, EOS_ID, PAD_ID, Tokenizer
 
 SETTINGS_FORMAT = 1
 
@@ -126,8 +126,10 @@ def settings(ckpt: dict, quantization: str) -> dict:
 def check(model: Transformer, tok: Tokenizer, ct2_dir: Path, sentences: list[list[str]],
           compare: bool, threads: int = 4) -> dict:
     """Translate `sentences` (source pieces, tag first) greedily with CTranslate2 and, when
-    `compare`, with PyTorch, both on the CPU in float32 (a GPU would add rounding of its
-    own): how many token sequences differ."""
+    `compare`, check every token against PyTorch (float32, CPU): fed the same source and the
+    same prefix, PyTorch must pick the same next token at every position, end included.
+    That is exactly the condition for PyTorch's own greedy translation to be identical, and
+    it takes one forward pass instead of one per token. Returns how many sentences differ."""
     import ctranslate2
 
     translator = ctranslate2.Translator(str(ct2_dir), device="cpu", intra_threads=threads)
@@ -141,13 +143,18 @@ def check(model: Transformer, tok: Tokenizer, ct2_dir: Path, sentences: list[lis
                                          max_decoding_length=limit)
         if not compare:
             continue
-        src = [[tok.piece_id(p) for p in sentences[i]] + [EOS_ID] for i in idx]
-        width = max(len(x) for x in src)
-        batch = torch.tensor([x + [0] * (width - len(x)) for x in src])
+        hyps = [[tok.piece_id(p) for p in r.hypotheses[0]] for r in res]
+        # CTranslate2 stopped either on </s> (then PyTorch must choose </s> there too) or at
+        # the length limit
+        wanted = [h + [EOS_ID] if len(h) < limit else h for h in hyps]
+        srcs = [[tok.piece_id(p) for p in sentences[i]] + [EOS_ID] for i in idx]
+        src_w, tgt_w = max(map(len, srcs)), max(map(len, wanted))
+        src = torch.tensor([x + [PAD_ID] * (src_w - len(x)) for x in srcs])
+        tgt_in = torch.tensor([[BOS_ID] + w[:-1] + [PAD_ID] * (tgt_w - len(w)) for w in wanted])
         with torch.no_grad():
-            ours = model.greedy(batch, BOS_ID, EOS_ID, limit)
-        for i, r, o in zip(idx, res, ours, strict=True):
-            if [tok.vocab[t] for t in o][:limit] != r.hypotheses[0]:
+            best = model(src, tgt_in).argmax(-1)
+        for k, (i, w) in enumerate(zip(idx, wanted, strict=True)):
+            if best[k, : len(w)].tolist() != w:
                 differ += 1
                 if len(examples) < 3:
                     examples.append(tok.decode_pieces(sentences[i][1:]))
@@ -168,7 +175,13 @@ def export(checkpoint: str | Path, out_dir: str | Path, quantization: str = "int
     """Export, then check: two fixed sentences must translate identically with float32
     weights (otherwise nothing is written), and optionally whole sentence lists, which are
     counted and reported."""
-    out = Path(out_dir)
+    out = Path(out_dir).resolve()
+    if float32_copy:
+        f32_out = Path(float32_copy).resolve()
+        if f32_out == out or out in f32_out.parents or f32_out in out.parents:
+            raise ValueError("--float32-copy must be a folder outside --out")
+        if f32_out.exists() and not f32_out.is_dir():
+            raise ValueError(f"{f32_out} exists and is not a folder")
     model, ckpt, tok = load_final(checkpoint)
     heads = ckpt["dims"]["heads"]
     lang = ckpt["lang"]
