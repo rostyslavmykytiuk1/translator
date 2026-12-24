@@ -27,7 +27,9 @@ PY=$(ls -d "$OUT"/python/cpython-3.12.*/bin/python3.12 | head -1)
 echo "== wheels: the translation dependencies only, at the versions in uv.lock"
 uv export --frozen --no-hashes --no-emit-project --extra cpu --format requirements-txt \
     | grep -E '^(ctranslate2|numpy|pyyaml|sentencepiece)==' > "$OUT/requirements.txt"
-[ "$(wc -l < "$OUT/requirements.txt")" = 4 ] || { echo "runtime requirements incomplete" >&2; exit 1; }
+for name in ctranslate2 numpy pyyaml sentencepiece; do  # one numpy line per Python version
+    grep -q "^$name==" "$OUT/requirements.txt" || { echo "runtime needs $name" >&2; exit 1; }
+done
 tmp=$(mktemp -d)
 uv venv --quiet --seed --python "$PY" "$tmp/venv"
 "$tmp/venv/bin/pip" download --quiet --only-binary=:all: --dest "$OUT/wheels" \
