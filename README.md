@@ -17,12 +17,42 @@ Everything runs on your own machines. Preparing data, training, exporting and tr
 | 2 | Model and training loop | done |
 | 3 | CTranslate2 export, Python API, command line | done |
 | 4 | Glossary and placeholders | done |
-| 5 | English–Chinese test on a rented GPU | see below |
+| 5 | English–Chinese test on a rented GPU | done; 5 of 6 pass criteria met, the reading check only into English (below) |
 | 6 | Package archives, docs | done; publishing waits for the repository |
 
 ## English–Chinese test
 
-The whole pipeline was tested on English ↔ Chinese before use on other data (PLAN.md section 6). The results are filled in when the run finishes.
+The whole pipeline was tested on English ↔ Chinese before use on other data (PLAN.md section 6). The test used the large size, trained from zero on 8.4 million cleaned pairs (UN Parallel Corpus, ParaCrawl, News Commentary) for 100,000 updates. It was scored on FLORES-200 devtest: 1,012 sentences of general text, never used in training.
+
+| | English → Chinese, chrF / BLEU | Chinese → English, chrF / BLEU |
+| --- | --- | --- |
+| This model, 8-bit (the exported form) | 30.4 / 33.6 | 54.1 / 23.0 |
+| This model, float32 | 30.5 / 33.7 | 54.1 / 23.2 |
+| OPUS-MT, the public yardstick | 30.2 / 33.1 | 53.6 / 23.2 |
+| This model on its own held-out test set (2,000 pairs from the training sources) | 42.8 / 46.2 | 63.5 / 39.5 |
+
+Pass criteria, fixed before the run:
+
+| | Criterion | Result |
+| --- | --- | --- |
+| 1 | 100,000 updates without errors | met, including the move from an A100 to an H100 at update 22,000 |
+| 2 | chrF at least 0.75 × OPUS-MT's | met: 1.01 × in both directions |
+| 3 | float32 export translates exactly as PyTorch; 8-bit within 0.5 of float32 | met: all 1,994 development sentences identical; 8-bit is lower by at most 0.07 chrF and 0.13 BLEU |
+| 4 | Glossary hit rate of at least 90% with marks, clearly above without | met: 93.6% in both directions with marks; without, 34.0% into Chinese and 49.6% into English |
+| 5 | Speed at the 50th percentile: under 0.3 s for the large size, under 0.2 s for the default size | met: see the speed table below |
+| 6 | At least 40 of 50 random devtest translations understandable and faithful, in each direction | **met into English (40 of 50), not met into Chinese (33 of 50).** Read by Claude, the AI that built this project, not by a native speaker. The same 50 sentences from OPUS-MT, read the same way: 41 of 50 into Chinese. |
+
+What the reading shows: the scores equal the yardstick's, yet into Chinese more rare words get the wrong sense (names, technical terms, animal names), and a few sentences come out garbled. Development chrF stopped rising around update 70,000 (28.5 into Chinese, 53.9 into English), so more updates on the same data would add little; more varied data would help more. The punctuation style follows the training data: much of the Chinese training text uses ASCII commas, so the output does too.
+
+Speed on the reference CPU (Ryzen 5 3600, 4 threads, beam 4), one 20–30-word sentence at a time, tokenization included, with the machine otherwise lightly loaded:
+
+| Model | Size on disk | 50th percentile | 95th percentile | Many sentences at once |
+| --- | --- | --- | --- | --- |
+| Large, trained, English → Chinese | 153 MB | 0.16 s | 0.25 s | 14.4 sentences/s |
+| Large, trained, Chinese → English | 153 MB | 0.21 s | 0.31 s | 11.9 sentences/s |
+| Default size, random weights, 35 input and 40 output tokens | 63 MB | 0.11 s | 0.14 s | |
+
+Cost of the test: $12.43 of rented GPU time (benchmarks on an RTX 3090; updates 0–22,000 on an A100; updates 22,000–100,000 on an H100 in 2.96 hours).
 
 ## Setup (needs internet once)
 
@@ -85,6 +115,7 @@ Model sizes, chosen from the number of training pairs after cleaning:
 | RTX 3090 24 GB | `max_tokens 12500, accum 2` | 0.58 | 15.5 GB | about 32 h |
 | A100 PCIe 40 GB | `max_tokens 12500, accum 2` | 0.27 (real data) | 16.6 GB | about 15 h |
 | A100 PCIe 40 GB | `max_tokens 25000, accum 1` | 0.25 | 27.8 GB | about 14 h |
+| H100 NVL 94 GB | `max_tokens 12500, accum 2` | 0.14 (real data) | 15.6 GB (benchmark) | about 7.5 h |
 
 The base size takes 0.32 s per update on the RTX 3090 (5.9 GB), about 9 h for its 100,000 updates. `python -m lightmt.tools.benchmark` measures any setting on your GPU.
 

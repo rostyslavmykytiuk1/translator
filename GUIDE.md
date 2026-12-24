@@ -56,6 +56,7 @@ Training time for 15–30 million sentence pairs (the large model, 200,000 updat
 | --- | --- |
 | RTX 3090 (24 GB) | about 1.5 days (0.6 s per update, measured) |
 | A100 (40 GB) | about 15 hours (0.27 s per update, measured) |
+| H100 NVL (94 GB) | about 7.5 hours (0.14 s per update, measured) |
 
 Older GPUs without bf16 (T4, V100) also work, in fp32: slower and with more memory (section 8).
 
@@ -155,6 +156,8 @@ Count your pairs with `wc -l data/raw/train.en`. The model size is chosen from t
 ### Quality of the pairs
 
 The cleaning step (step 2) removes empty lines, duplicates, lines in the wrong script and pairs whose lengths do not match. It cannot see whether a translation is *wrong*. Wrong or machine-made translations teach the model wrong translations, so leave out sources you do not trust.
+
+The model also copies the style of the data, punctuation included. If some sources use ASCII commas and others the typographic marks of your language, the output mixes them too; make them consistent in the files before step 2 if that matters to you.
 
 ### Development and test sets
 
@@ -367,7 +370,7 @@ How to read the scores:
 - **chrF** (0–100): the main score. It suits every language, because it works on characters.
 - **BLEU** (0–100): the classic score, based on words. It is lower than chrF and harsh on languages with many word forms.
 - **Glossary hit rate:** how often a required term appears in the output, with and without passing it to the translator.
-- **Speed:** seconds per sentence of 20–30 words at the 50th and 95th percentile, one sentence at a time with 4 threads, plus sentences per second in batches.
+- **Speed:** seconds per sentence of 20–30 words at the 50th and 95th percentile, one sentence at a time with 4 threads, plus sentences per second in batches. On a Ryzen 5 3600 the large model took 0.16–0.21 s per sentence at the 50th percentile and translated 12–14 sentences per second in batches (README, English–Chinese test).
 
 Compare scores only on the same test set. Numbers from other test sets or other systems are not comparable.
 

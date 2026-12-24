@@ -164,6 +164,15 @@ Pass criteria, fixed before the run (changed only with a written reason; revised
 5. Speed at the 50th percentile, measured as in 4.7: under 0.3 s per sentence for the trained largest size; under 0.2 s for the default size (random weights, fixed output length).
 6. At least 40 of 50 random devtest translations in each direction are understandable and faithful. I read them myself, as you asked, and the report says the check was mine, not a native reader's.
 
+**Result (2026-12-24):** criteria 1–5 met; criterion 6 met into English (40 of 50) and not into Chinese (33 of 50). The numbers are in the README.
+
+- **Reading:** a sentence failed when a reader of the output alone would take away a wrong or missing meaning. The 50 devtest lines were drawn with Python `random.Random(2026).sample(range(1012), 50)`.
+  - Into Chinese, most failures were rare words in the wrong sense (names, technical terms, animal names) plus a few garbled sentences.
+  - OPUS-MT's translations of the same 50 English sentences, read the same way, gave 41 of 50. So the bar is reachable for a model trained on more and more varied data.
+- **Training:** development chrF levelled off from about update 70,000, so the cut from 200,000 to 100,000 updates cost little.
+- **Glossary test:** the test terms now follow whole words or tokens. A trial at update 22,000 used character spans and gave 79% and 89% with marks; its numbers are not comparable.
+- **Cost:** $12.43 of the $27.12 credit.
+
 ## 7. Phases
 
 | Phase | Work | Done when |
