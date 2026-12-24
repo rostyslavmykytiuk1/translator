@@ -85,9 +85,14 @@ class Glossary:
             for e in sorted(self.entries, key=lambda e: len(e.en if src == "en" else e.other),
                             reverse=True):
                 term = e.en if src == "en" else e.other
-                first = (re.findall(r"\w+", term.casefold()) or [term[:1]])[0] if spaces \
-                    else term[0]
-                index.setdefault(first, []).append((e, _pattern(term, src_rules, e.exact)))
+                pattern = _pattern(term, src_rules, e.exact)
+                if not spaces:
+                    keys = {term[0]}
+                else:  # every case form of the first word (Turkish "ı" and "I" fold apart)
+                    keys = {w[0].casefold() for w in (re.findall(r"\w+", v) for v in
+                            (term, term.lower(), term.upper(), term.title())) if w} or {""}
+                for key in keys:  # "" holds entries without letters or digits: always tried
+                    index.setdefault(key, []).append((e, pattern))
             self._index[(src, spaces)] = index
         return self._index[(src, spaces)], spaces
 
@@ -95,7 +100,12 @@ class Glossary:
         """Find entries in a source sentence, longest first, without overlaps.
         Returns (text with exact terms replaced by placeholders, matches)."""
         index, spaces = self._lookup(src, src_rules)
-        candidates = [c for k in _keys(text, spaces) for c in index.get(k, [])]
+        candidates, seen = [], set()  # an entry can sit under several keys: once each
+        for key in _keys(text, spaces) | {""}:
+            for c in index.get(key, []):
+                if id(c[0]) not in seen:
+                    seen.add(id(c[0]))
+                    candidates.append(c)
         candidates.sort(key=lambda c: len(c[0].en if src == "en" else c[0].other), reverse=True)
         found: list[tuple[int, int, Entry]] = []
         taken = [False] * len(text)

@@ -175,9 +175,9 @@ Acme Ltd.	(the company name in your language)	exact
 
 - **Normal entries** are used in the output, and the translator may adapt their form to the sentence (for example a plural ending).
 - **Entries marked `exact`** always appear letter for letter as written. Use this for names and codes that must never change.
-- **Matching the input:** in languages with spaces only whole words match; in languages without spaces the term is found anywhere. The longest term wins where entries overlap. Case:
-  - normal entries are found in any case ("Invoice" or "New York" match "invoice" or "new york"), except when one of their words has a capital after its first letter ("US", "iPhone"): those match only as written, so an entry `US` does not match the word "us";
-  - `exact` entries match only as written, except that a lowercase first letter may also be a capital at the start of a sentence (exact "go" matches "Go", exact "Go" does not match "go").
+- **Matching the input:** the longest term wins where entries overlap. In languages without spaces a term is found anywhere in the text, exactly as written. In languages with spaces only whole words match, and:
+  - normal entries match in any case ("Invoice" or "New York" match "invoice" or "new york"), unless a word of the term has a capital after its first character ("US", "iPhone"): those match only as written, so an entry `US` does not match the word "us";
+  - `exact` entries match only as written, except that a lowercase first character may also be a capital (as at the start of a sentence): exact "go" matches "Go", exact "Go" does not match "go".
 
 The glossary is used at translation time (step 6). It is not needed for training: the model learns during training how to use glossary terms in general.
 

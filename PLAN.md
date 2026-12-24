@@ -115,7 +115,7 @@ Decided with you: every entry is **flexible** (the translator may change the ter
 - **Training:** about 15% of training examples get one to three terms: random phrases of one to three words (one to three tokens in languages written without spaces) from the reference translation, appended after `<term>`.
 - **Word forms:** for a target language whose words change form (set per language), some training terms lose their last one or two letters, so the model learns that a term is a base form it may adapt; hits are counted by prefix ([Bergmanis and Pinnis 2021](https://aclanthology.org/2021.eacl-main.271/)).
 - **Exact entries:** the source term is replaced by a placeholder before translation and the exact target term is inserted after, which guarantees the term at the cost of grammatical agreement. The model learns to copy placeholders from training pairs in which the same string (a name, a code, a URL) appears on both sides and is replaced by a placeholder.
-- **Matching:** longest match first; in languages with spaces whole words, in any case unless a word of the term has a capital after its first letter ("US", "iPhone"); exact entries as written, a lowercase first letter also capitalized; languages written without spaces by substring.
+- **Matching:** longest match first; in languages with spaces whole words, in any case unless a word of the term has a capital after its first character ("US", "iPhone"), and exact entries as written (a lowercase first character may also be a capital); languages written without spaces by substring, as written.
 - **Testing:** test terms come from held-out test sentences, so the model never saw them as terms.
 
 ### 4.7 Evaluation

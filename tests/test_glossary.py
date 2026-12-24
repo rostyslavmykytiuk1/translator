@@ -85,3 +85,9 @@ def test_exact_entries_with_long_capitals():
     g = Glossary([Entry("ßa", "x", exact=True)])
     assert g.apply("ßa und Sa", "en", EN)[0] == "<ph1> und Sa"
     assert g.apply("SSa", "en", EN)[0] == "<ph1>"
+
+
+def test_turkish_dotless_i_and_entries_without_letters():
+    g = Glossary([Entry("ırmak", "河", exact=True), Entry("+++", "加")])
+    assert g.apply("Irmak and ırmak", "en", EN)[0] == "<ph1> and <ph2>"
+    assert [m.target for m in g.apply("a +++ b", "en", EN)[1]] == ["加"]

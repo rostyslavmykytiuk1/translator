@@ -47,5 +47,6 @@ def test_sample_term_never_crosses_a_space():
     rng = np.random.default_rng(0)
     zh = vars(LanguageConfig(script="[\u4e00-\u9fff]", spaces=False))
     for _ in range(30):
-        term = sample_term("我爱 猫狗", zh, rng, ["▁我", "爱", "▁猫", "狗"])
+        # "爱猫" also occurs later in the text, so only the space rule keeps it out
+        term = sample_term("我爱 猫狗 爱猫", zh, rng, ["▁我", "爱", "▁猫", "狗"])
         assert term in {"我爱", "猫狗"}
