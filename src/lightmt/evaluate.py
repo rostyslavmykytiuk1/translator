@@ -48,9 +48,12 @@ def worst(srcs, hyps, refs, n=20) -> list[tuple[float, str, str, str]]:
     return sorted(scored)[:n]
 
 
-def sample_term(ref: str, rules: dict, rng: np.random.Generator) -> str | None:
-    """A phrase of the reference to use as a test glossary term: one or two words, or two to
-    four characters of the language's script in languages without spaces."""
+def sample_term(ref: str, rules: dict, rng: np.random.Generator, pieces=None) -> str | None:
+    """A phrase of the reference to use as a test glossary term, shaped like a real one: one
+    or two whole words; in languages without spaces one to three whole tokens of the
+    reference (`pieces`, its SentencePiece split; tokens follow word-like units there, where
+    a random run of characters would often cut through two words), at least two letters of
+    the language's script and nothing else."""
     if rules["spaces"]:
         words = [w.strip(PUNCTUATION) for w in ref.split()]
         usable = [i for i, w in enumerate(words) if len(w) >= 3 and not any(c.isdigit() for c in w)]
@@ -59,20 +62,21 @@ def sample_term(ref: str, rules: dict, rng: np.random.Generator) -> str | None:
         a = usable[int(rng.integers(0, len(usable)))]
         two = rng.random() < 0.5 and a + 1 in usable  # a second word only if it qualifies
         return " ".join(words[a:a + 2] if two else words[a:a + 1])
-    runs = re.findall(f"{rules['script']}{{2,}}", ref)
-    if not runs:
-        return None
-    run = runs[int(rng.integers(0, len(runs)))]
-    n = int(rng.integers(2, 5))
-    a = int(rng.integers(0, max(1, len(run) - n + 1)))
-    return run[a:a + n]
+    script = re.compile(f"(?:{rules['script']})+")
+    if pieces is None:
+        pieces = list(ref)
+    units = [p.replace("\u2581", "") for p in pieces]
+    spans = {"".join(units[a:a + n]) for a in range(len(units)) for n in (1, 2, 3)}
+    spans = sorted(t for t in spans if len(t) >= 2 and script.fullmatch(t))
+    return spans[int(rng.integers(0, len(spans)))] if spans else None
 
 
 def glossary_test(t: Translator, srcs, refs, to: str, n: int, seed: int = 0) -> dict:
     """Hit rate of test terms (from held-out references) with and without passing them."""
     rng = np.random.default_rng(seed)
     rules = t.languages[to]
-    items = [(s, sample_term(r, rules, rng)) for s, r in zip(srcs, refs, strict=True)]
+    split = (lambda r: None) if rules["spaces"] else (lambda r: t.sp.encode(r, out_type=str))
+    items = [(s, sample_term(r, rules, rng, split(r))) for s, r in zip(srcs, refs, strict=True)]
     items = [(s, term) for s, term in items if term][:n]
     if not items:
         return {"sentences": 0}

@@ -19,8 +19,10 @@ def test_sample_term():
         term = sample_term("The quick brown fox, 2019.", en, rng)
         assert term and all(w in "The quick brown fox" for w in term.split())
     zh = vars(LanguageConfig(script="[\u4e00-\u9fff]", spaces=False))
-    assert sample_term("我爱猫, ok", zh, rng) in {"我爱", "爱猫", "我爱猫"}
-    assert sample_term("123", zh, rng) is None
+    for _ in range(20):  # whole tokens only, letters of the script only
+        assert sample_term("我爱猫, ok", zh, rng, ["▁我", "爱", "猫", ",", "▁ok"]) in {
+            "我爱", "爱猫", "我爱猫"}
+    assert sample_term("123", zh, rng, ["▁1", "2", "3"]) is None
 
 
 def test_evaluate_end_to_end(trained, exported, tmp_path):
