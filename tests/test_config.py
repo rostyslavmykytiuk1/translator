@@ -53,3 +53,8 @@ def test_missing_language_rules_are_refused():
     with pytest.raises(ConfigError):
         load_config(overrides=["lang=zz"])
     assert isinstance(Config(), Config)
+
+
+def test_position_table_must_hold_the_longest_sentence():
+    with pytest.raises(ConfigError, match="max_positions"):
+        load_config(ROOT / "configs/xx.yaml", overrides=["model.max_positions=200"])

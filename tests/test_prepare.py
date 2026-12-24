@@ -128,3 +128,48 @@ def test_own_development_set(tmp_path):
     trained = {tok.decode(ids[offsets[i]:offsets[i + 1]].tolist())
                for i in np.load(tmp_path / "data/train.rows.npy")}
     assert not trained & {p[0] for p in pairs[:30]}
+
+
+def test_held_out_pairs_follow_the_length_limit(tmp_path):
+    pairs = toy_pairs(200, seed=9) + toy_pairs(150, seed=20, min_words=70, max_words=80)
+    en, zh = write_corpus(tmp_path / "raw", pairs)
+    stats = prepare(toy_config(tmp_path, en, zh))
+    tok = Tokenizer(tmp_path / "data/spm.model")
+    for part in ("dev", "test"):
+        lines = (tmp_path / f"data/{part}.en").read_text().splitlines()
+        assert len(lines) == stats[f"{part}_pairs"]
+        assert all(len(tok.encode(x)) <= 64 for x in lines)
+    assert any(k.startswith("dropped from the") for k in stats["counts"])
+
+
+def test_large_documents_are_not_put_whole_into_held_out_sets(tmp_path):
+    tsv = tmp_path / "pairs.tsv"
+    pairs = toy_pairs(400, seed=10)
+    tsv.write_text("".join(f"{a}\t{b}\t{'big' if i < 300 else f'd{i}'}\n"
+                           for i, (a, b) in enumerate(pairs)) + "\n")  # and a blank last line
+    cfg = toy_config(tmp_path, tsv, tsv, **{"data.corpora": f"[{{tsv: {tsv}}}]"})
+    stats = prepare(cfg)
+    assert stats["dev_pairs"] <= 20 and stats["test_pairs"] <= 20
+    assert stats["counts"]["dropped: empty side"] == 1
+
+
+def test_placeholders_never_end_up_on_one_side():
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        en, zh = add_placeholders("COVID-19 is not just COVID.", "新冠COVID-19不同。", rng)
+        assert sorted(p for p in en.split() if "<ph" in p) == [] or \
+            {en[i:i + 5] for i in range(len(en)) if en.startswith("<ph", i)} == \
+            {zh[i:i + 5] for i in range(len(zh)) if zh.startswith("<ph", i)}
+
+
+def test_heavier_corpus_keeps_its_weight_through_deduplication(tmp_path):
+    pairs = toy_pairs(150, seed=11)
+    en1, zh1 = write_corpus(tmp_path / "raw", pairs, name="general")
+    en2, zh2 = write_corpus(tmp_path / "raw", pairs[:50], name="field")  # repeats 50 pairs
+    cfg = toy_config(tmp_path, en1, zh1, **{
+        "data.corpora": f"[{{english: {en1}, other: {zh1}}}, "
+                        f"{{english: {en2}, other: {zh2}, weight: 3}}]"})
+    stats = prepare(cfg)
+    assert stats["counts"]["dropped: duplicate"] == 50
+    # the 50 shared pairs keep weight 3 (not 1) unless held out; without the fix: 0 extra rows
+    assert stats["train_rows"] - stats["train_pairs"] >= 2 * 25

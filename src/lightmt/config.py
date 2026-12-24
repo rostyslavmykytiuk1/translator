@@ -182,6 +182,9 @@ def validate(cfg: Config) -> Config:
                         "data.max_tokens + 16, so every sentence fits in a batch")
     if bool(cfg.data.dev_english) != bool(cfg.data.dev_other):
         problems.append("set both data.dev_english and data.dev_other, or neither")
+    if cfg.model.max_positions < cfg.data.max_tokens + 16:
+        problems.append("model.max_positions must be at least data.max_tokens + 16 (room for "
+                        "the tag, the end mark and glossary terms)")
     if cfg.train.keep_last < 1:
         problems.append("train.keep_last must be at least 1")
     for c in cfg.data.corpora:

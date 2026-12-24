@@ -4,9 +4,10 @@ appendix A).
     python -m lightmt.export --checkpoint runs/<run>/final.pt --out exported/enxx
 
 The folder holds the CTranslate2 model (8-bit weights by default), the tokenizer
-(sentencepiece.model) and settings.json (languages, tags, text rules). After writing it, the
-export is checked against PyTorch on a few sentences: identical greedy tokens with float32
-weights, and the 8-bit copy is translated once to prove it loads.
+(sentencepiece.model) and settings.json (languages, tags, text rules). Before writing it, a
+float32 copy must translate two fixed sentences exactly as PyTorch does (greedy decoding);
+--check-english / --check-other count differences on whole sentence files as well. The 8-bit
+copy is translated once to prove it loads.
 """
 
 from __future__ import annotations
@@ -115,55 +116,88 @@ def settings(ckpt: dict, quantization: str) -> dict:
     return {"format": SETTINGS_FORMAT, "lang": lang, "languages": ckpt["languages"],
             "tags": {c: tag(c) for c in ("en", lang)}, "term": TERM,
             "placeholders": PLACEHOLDERS, "pad": PAD, "max_sentence_tokens": 200,
+            "max_positions": ckpt["max_positions"],
+            "length_ratio": ckpt["run_info"]["data_stats"].get("median_length_ratio", 1.0),
             "quantization": quantization, "size": ckpt["size"], "dims": ckpt["dims"],
             "update": ckpt["update"], "dev_chrf": ckpt["dev_chrf"],
             "git_commit": ckpt["run_info"].get("git_commit", "unknown")}
 
 
 def check(model: Transformer, tok: Tokenizer, ct2_dir: Path, sentences: list[list[str]],
-          compare: bool) -> dict:
-    """Translate `sentences` (source pieces, tag first) with CTranslate2 and, when `compare`,
-    with PyTorch greedy decoding: returns how many token sequences differ."""
+          compare: bool, threads: int = 4) -> dict:
+    """Translate `sentences` (source pieces, tag first) greedily with CTranslate2 and, when
+    `compare`, with PyTorch (on the GPU if there is one): how many token sequences differ."""
     import ctranslate2
 
-    translator = ctranslate2.Translator(str(ct2_dir), device="cpu", intra_threads=4)
-    res = translator.translate_batch(sentences, beam_size=1, max_decoding_length=64)
-    ct2 = [r.hypotheses[0] for r in res]
-    if not compare:
-        return {"translated": len(ct2)}
-    src = [[tok.piece_id(p) for p in s] + [EOS_ID] for s in sentences]
-    width = max(len(s) for s in src)
-    batch = torch.tensor([s + [0] * (width - len(s)) for s in src])
-    ours = [[tok.vocab[i] for i in ids] for ids in model.greedy(batch, BOS_ID, EOS_ID, 64)]
-    ours = [o[:64] for o in ours]
-    differ = sum(1 for a, b in zip(ours, ct2, strict=True) if a != b)
-    return {"translated": len(ct2), "differ": differ}
+    translator = ctranslate2.Translator(str(ct2_dir), device="cpu", intra_threads=threads)
+    device = "cuda" if compare and torch.cuda.is_available() else "cpu"
+    model = model.to(device)
+    positions = model.positions.shape[0]
+    order = sorted(range(len(sentences)), key=lambda i: len(sentences[i]))
+    differ, examples = 0, []
+    for start in range(0, len(order), 64):
+        idx = order[start:start + 64]
+        limit = min(int(1.5 * max(len(sentences[i]) for i in idx)) + 10, positions - 1)
+        res = translator.translate_batch([sentences[i] for i in idx], beam_size=1,
+                                         max_decoding_length=limit)
+        if not compare:
+            continue
+        src = [[tok.piece_id(p) for p in sentences[i]] + [EOS_ID] for i in idx]
+        width = max(len(x) for x in src)
+        batch = torch.tensor([x + [0] * (width - len(x)) for x in src], device=device)
+        ours = model.greedy(batch, BOS_ID, EOS_ID, limit)
+        for i, r, o in zip(idx, res, ours, strict=True):
+            if [tok.vocab[t] for t in o][:limit] != r.hypotheses[0]:
+                differ += 1
+                if len(examples) < 3:
+                    examples.append(tok.decode_pieces(sentences[i][1:]))
+    model.to("cpu")
+    out = {"translated": len(sentences)}
+    if compare:
+        out.update(differ=differ, examples=examples)
+    return out
+
+
+def _check_pieces(tok: Tokenizer, lang: str, english: list[str], other: list[str]):
+    return ([[tag(lang)] + tok.pieces(t) for t in english]
+            + [[tag("en")] + tok.pieces(t) for t in other])
 
 
 def export(checkpoint: str | Path, out_dir: str | Path, quantization: str = "int8",
-           check_sentences: list[str] | None = None) -> dict:
+           check_english: list[str] | None = None, check_other: list[str] | None = None,
+           float32_copy: str | Path | None = None, threads: int = 4) -> dict:
+    """Export, then check: two fixed sentences must translate identically with float32
+    weights (otherwise nothing is written), and optionally whole sentence lists, which are
+    counted and reported."""
     out = Path(out_dir)
     model, ckpt, tok = load_final(checkpoint)
     heads = ckpt["dims"]["heads"]
     lang = ckpt["lang"]
-    texts = check_sentences or ["This is a short test sentence.", "Hello, world!"]
-    pieces = []
-    for i, t in enumerate(texts):
-        to = lang if i % 2 == 0 else "en"
-        pieces.append([tag(to)] + tok.pieces(t))
-    with tempfile.TemporaryDirectory() as tmp:  # float32 copy, only for the check
-        f32 = Path(tmp) / "f32"
+    fixed = _check_pieces(tok, lang, ["This is a short test sentence."], ["Hello, world!"])
+    with tempfile.TemporaryDirectory() as tmp:  # float32 copy, for the checks
+        f32 = Path(float32_copy) if float32_copy else Path(tmp) / "f32"
+        if f32.exists():
+            shutil.rmtree(f32)
         write_ct2(model, tok.vocab, heads, f32, "float32")
-        result = {"float32": check(model, tok, f32, pieces, compare=True)}
+        result = {"float32": check(model, tok, f32, fixed, compare=True)}
+        if result["float32"]["differ"]:  # refuse before touching an earlier export
+            raise RuntimeError(f"the float32 export translates differently from PyTorch: "
+                               f"{result}; nothing was written to {out}")
+        if check_english or check_other:
+            result["float32_sentences"] = check(
+                model, tok, f32, _check_pieces(tok, lang, check_english or [],
+                                               check_other or []), compare=True, threads=threads)
+        if float32_copy:
+            (f32 / "sentencepiece.model").write_bytes(ckpt["spm"])
+            (f32 / "settings.json").write_text(json.dumps(settings(ckpt, "float32"), indent=2,
+                                                          ensure_ascii=False))
     if out.exists():
         shutil.rmtree(out)
     write_ct2(model, tok.vocab, heads, out, quantization)
     (out / "sentencepiece.model").write_bytes(ckpt["spm"])
     (out / "settings.json").write_text(json.dumps(settings(ckpt, quantization), indent=2,
                                                   ensure_ascii=False))
-    result[quantization] = check(model, tok, out, pieces, compare=False)
-    if result["float32"]["differ"]:
-        raise RuntimeError(f"the float32 export translates differently from PyTorch: {result}")
+    result[quantization] = check(model, tok, out, fixed, compare=False)
     return result
 
 
@@ -174,8 +208,17 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out", required=True, help="output folder, e.g. exported/enxx")
     p.add_argument("--quantization", default="int8",
                    help="int8 (default, smallest and fastest on CPU) or float32")
+    p.add_argument("--check-english", help="also check these English sentences (one per line)")
+    p.add_argument("--check-other", help="also check these sentences in the other language")
+    p.add_argument("--float32-copy", help="also keep the float32 export in this folder")
+    p.add_argument("--threads", type=int, default=4)
     args = p.parse_args(argv)
-    result = export(args.checkpoint, args.out, args.quantization)
+
+    def lines(path):
+        return Path(path).read_text(encoding="utf-8-sig").splitlines() if path else None
+
+    result = export(args.checkpoint, args.out, args.quantization, lines(args.check_english),
+                    lines(args.check_other), args.float32_copy, args.threads)
     print(f"exported to {args.out}: {result}")
 
 

@@ -48,3 +48,20 @@ def test_term_found_allows_word_forms_only_where_configured():
     assert not term_found("card", "two cards", no_forms)
     assert term_found("card", "one Card.", no_forms)
     assert term_found("信用卡", "我的信用卡", ZH)
+
+
+def test_terms_with_capitals_match_only_as_written():
+    g = Glossary([Entry("US", "美国", exact=True), Entry("credit card", "信用卡")])
+    text, matches = g.apply("Tell us about the US and my Credit Card.", "en", EN)
+    assert text == "Tell us about the <ph1> and my Credit Card."
+    assert [m.target for m in matches] == ["美国", "信用卡"]
+
+
+def test_glossary_file_with_byte_order_mark(tmp_path):
+    f = tmp_path / "g.tsv"
+    f.write_bytes("\ufeff# made in a spreadsheet\ninvoice\t发票\n".encode())
+    assert load_glossary(f) == [Entry("invoice", "发票")]
+
+
+def test_terms_ending_in_punctuation_are_found():
+    assert term_found("Acme Inc.", "We met Acme Inc. today", EN)

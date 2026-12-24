@@ -55,12 +55,12 @@ def dedup_key(text: str) -> str:
     return _KEY_DROP.sub("", text.lower()) or text
 
 
-_LETTER = re.compile(r"[^\W\d_]")
+LETTER = re.compile(r"[^\W\d_]")
 
 
 def script_ratio(text: str, script: re.Pattern) -> float:
     """Share of the letters in `text` that belong to the language's script (1.0 if none)."""
-    letters = "".join(_LETTER.findall(text))
+    letters = "".join(LETTER.findall(text))
     if not letters:
         return 1.0
     return len(script.findall(letters)) / len(letters)
@@ -94,7 +94,8 @@ def split_sentences(line: str, rules: Any) -> list[str]:
             i = j
             continue
         if line[i] == "." and at_space:
-            word = line[start:i + 1].split()[-1] if line[start:i + 1].split() else ""
+            words = line[start:i + 1].split()
+            word = words[-1].lstrip("([{\"'“‘«") if words else ""  # "(e.g." is "e.g."
             if word in abbreviations or re.fullmatch(r"[A-Z]\.", word):
                 i = j
                 continue

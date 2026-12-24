@@ -175,6 +175,7 @@ Acme Ltd.	(the company name in your language)	exact
 
 - **Normal entries** are used in the output, and the translator may adapt their form to the sentence (for example a plural ending).
 - **Entries marked `exact`** always appear letter for letter as written. Use this for names and codes that must never change.
+- **Matching the input:** a term written in lowercase is found in any case ("invoice" matches "Invoice"); a term with a capital letter only as written, so an entry `US` does not match the word "us". In languages with spaces only whole words match; in languages without spaces the term is found anywhere. The longest term wins where entries overlap.
 
 The glossary is used at translation time (step 6). It is not needed for training: the model learns during training how to use glossary terms in general.
 
@@ -323,7 +324,9 @@ eval at 50000: dev loss 2.411, chrF en_xx 52.10, xx_en 55.32 (best 53.71)
 
 Stop with `pkill -f "[l]ightmt.train"`. To continue, run the same training command again. It continues from `runs/enxx/last.pt`, the state saved at the last evaluation, with the same data order as an uninterrupted run; only the updates since that evaluation are repeated.
 
-To train longer than planned, run the same command again with a higher `--set train.max_updates=...`.
+A resumed run keeps the settings it started with, except five you may change: `train.max_tokens` and `train.accum` (for example after running out of GPU memory), `train.num_workers`, `train.max_updates` and `train.patience`. The log lists every other setting that differs and is ignored; to change those, start a new run with a new `train.run_name`.
+
+To train longer than planned, run the same command again with a higher `--set train.max_updates=...`. If the early stop ended the run, raise `train.patience` as well.
 
 ### When is it done
 
@@ -337,7 +340,7 @@ Training stops after its updates, or earlier if the development chrF has not imp
 python -m lightmt.export --checkpoint runs/enxx/final.pt --out exported/enxx
 ```
 
-This writes the translator for CPU use: the CTranslate2 model with 8-bit weights, the tokenizer (`sentencepiece.model`) and `settings.json`. The export checks itself against the trained model and stops with an error if they translate differently.
+This writes the translator for CPU use: the CTranslate2 model with 8-bit weights, the tokenizer (`sentencepiece.model`) and `settings.json`. Before writing anything, the export checks itself against the trained model. If they translate differently it stops with an error, and an earlier export in the folder is left as it was. Add `--check-english data/enxx/dev.en --check-other data/enxx/dev.xx` to compare whole sentence files as well; it reports how many sentences differ.
 
 `exported/enxx/` is all a translation machine needs: copy the folder.
 
@@ -410,6 +413,8 @@ outputs = t.translate_many(["First text.", "Second text."], to="en")   # faster 
 A machine that only translates needs neither a GPU nor PyTorch. Install the `lightmt-runtime` archive:
 
 ```bash
+cat lightmt-runtime.tar.part-* > lightmt-runtime.tar
+sha256sum -c lightmt-runtime.tar.sha256           # must print: lightmt-runtime.tar: OK
 tar -xf lightmt-runtime.tar
 lightmt-runtime/install.sh ~/lightmt-runtime
 cd ~/lightmt-runtime && ./runtime_selftest.sh     # must end with "runtime self-test passed"
@@ -445,14 +450,14 @@ Settings go into your config file, or on the command line with `--set name=value
 | --- | --- |
 | `different numbers of lines` | Your two files do not match line by line. Check for a missing or extra line in one of them. |
 | Most pairs fail the script check | The `script` setting does not cover your letters (section 6). |
-| `CUDA out of memory` | Lower `train.max_tokens` and raise `train.accum` (section 8). |
+| `CUDA out of memory` | Lower `train.max_tokens` and raise `train.accum` (section 8); a resumed run takes the new values. |
 | `torch.cuda.is_available()` is `False` | The NVIDIA driver is missing or older than 560: check with `nvidia-smi`. |
 | `this GPU has no native bf16` in the log | An older GPU: training runs in fp32, slower and with more memory. |
 | Training stopped (crash, power cut) | Run the same training command again: it resumes from `last.pt`. |
 | The development chrF stays near 0 for many evaluations | The data is too small or misaligned. Read the data report and some pairs. |
 | Output repeats words or stops early | Typical of too little training or data. Check the speed of improvement in `metrics.jsonl` and the worst sentences. |
 | `glossary term not used` warnings | The term was not used. It may not fit the sentence, or the source term was not found as a whole word. |
-| `the float32 export translates differently` | Report it: the export check failed, so the exported model is not used. |
+| `the float32 export translates differently` | Report it: the export check failed, and nothing was written. |
 
 ## 15. Command cheat sheet
 

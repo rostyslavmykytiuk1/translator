@@ -145,6 +145,7 @@ class Transformer(nn.Module):
     @torch.no_grad()
     def greedy(self, src: torch.Tensor, bos_id: int, eos_id: int, max_len: int) -> list[list[int]]:
         """Greedy decoding without a cache (for development scores and export checks)."""
+        max_len = min(max_len, self.positions.shape[0] - 1)  # stay inside the position table
         memory, mask = self.encode(src)
         ys = torch.full((src.shape[0], 1), bos_id, dtype=torch.long, device=src.device)
         done = torch.zeros(src.shape[0], dtype=torch.bool, device=src.device)

@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
+from omegaconf import OmegaConf
 
 from lightmt.config import (
     Config,
@@ -56,6 +57,20 @@ def get_logger(log_file: Path | None = None) -> logging.Logger:
         fh.setFormatter(log.handlers[0].formatter)
         log.addHandler(fh)
     return log
+
+
+# Settings a resumed run takes from the command line or config; all others stay as saved.
+RESUME_SETTINGS = ("max_tokens", "accum", "num_workers", "max_updates", "patience")
+
+
+def _flat(d: dict, prefix: str = "") -> dict:
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict):
+            out.update(_flat(v, f"{prefix}{k}."))
+        else:
+            out[f"{prefix}{k}"] = v
+    return out
 
 
 def bf16_ok(device: str, precision: str) -> bool:
@@ -178,13 +193,23 @@ def train(cfg: Config, data_dir: Path) -> Path:
     get_logger(run_dir / "train.log")
     last = run_dir / "last.pt"
     state = None
-    if last.exists():  # resume: the run's own config wins, except for a longer max_updates
+    if last.exists():  # resume: the run's own config wins, except for RESUME_SETTINGS
         state = torch.load(last, map_location="cpu", weights_only=False)
         saved = config_from_yaml(state["config"])
-        saved.train.max_updates = tc.max_updates or saved.train.max_updates
-        saved.train.num_workers = tc.num_workers
+        new = _flat(OmegaConf.to_container(OmegaConf.structured(cfg)))
+        old = _flat(OmegaConf.to_container(OmegaConf.structured(saved)))
+        for key in RESUME_SETTINGS:
+            setattr(saved.train, key, getattr(tc, key))
+        changed = [f"{k} {old[k]} -> {new[k]}" for k in sorted(new) if new[k] != old.get(k)]
         cfg, tc = saved, saved.train
         log.info("resuming from %s at update %d", last, state["state"]["update"])
+        for c in changed:
+            name = c.split()[0]
+            if name.removeprefix("train.") in RESUME_SETTINGS:
+                log.info("changed on resume: %s", c)
+            else:
+                log.warning("ignored on resume (the run keeps its own value; use a new "
+                            "train.run_name to change it): %s", c)
     data = PreparedData(data_dir)
     if data.lang != cfg.lang:
         raise ValueError(f"the data in {data_dir} is for '{data.lang}', the config for "
@@ -240,6 +265,12 @@ def train(cfg: Config, data_dir: Path) -> Path:
     started, window_tokens, window_loss, window_start = time.time(), 0, 0.0, time.time()
     while not s["done"]:
         batches = make_batches(sizes, tc.max_tokens, tc.seed, s["epoch"])
+        if s["batch"] and s.get("n_batches", len(batches)) != len(batches):
+            # max_tokens changed on resume: continue at the same share of the epoch
+            s["batch"] = round(s["batch"] * len(batches) / s["n_batches"])
+            log.info("batch size changed: continuing this epoch at batch %d of %d", s["batch"],
+                     len(batches))
+        s["n_batches"] = len(batches)
         dataset = BatchDataset(data, batches, sizes, data_dir / "spm.model", cfg.terms,
                                cfg.languages, tc.seed, s["epoch"])
         sampler = range(s["batch"], len(batches))

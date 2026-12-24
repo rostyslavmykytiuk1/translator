@@ -34,7 +34,8 @@ class Match:
 
 def load_glossary(path: str | Path) -> list[Entry]:
     entries = []
-    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+    # utf-8-sig: files saved "UTF-8 with BOM" (Excel, Notepad) read the same as plain UTF-8
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8-sig").splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         parts = [clean(p) for p in line.split("\t")]
@@ -48,10 +49,13 @@ def load_glossary(path: str | Path) -> list[Entry]:
 
 
 def _pattern(term: str, rules: Any) -> re.Pattern:
-    """English-like languages: whole words, any case. Languages without spaces: substring."""
+    """Languages with spaces: whole words; a term written in lowercase matches any case,
+    a term with a capital letter only as written (so "US" does not match "us").
+    Languages without spaces: substring."""
     body = re.escape(term).replace(r"\ ", r"\s+")
     if get(rules, "spaces"):
-        return re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
+        flags = 0 if any(c.isupper() for c in term) else re.IGNORECASE
+        return re.compile(r"(?<!\w)" + body + r"(?!\w)", flags)
     return re.compile(body)
 
 
@@ -116,9 +120,10 @@ def term_found(term: str, output: str, rules: Any) -> bool:
         return term in output
     if not get(rules, "word_forms"):
         return bool(_pattern(term, rules).search(output))
-    words = output.lower().split()
-    words = [w.strip(".,;:!?\"'()[]{}«»“”‘’") for w in words]
-    want = term.lower().split()
+    punctuation = ".,;:!?\"'()[]{}«»“”‘’"
+    words = [w.strip(punctuation) for w in output.lower().split()]
+    want = [w.strip(punctuation) for w in term.lower().split()]
+    want = [w for w in want if w] or [term.lower()]
     for i in range(len(words) - len(want) + 1):
         if all(words[i + k].startswith(w) for k, w in enumerate(want)):
             return True

@@ -25,7 +25,7 @@ def test_warnings(exported):
     t = Translator(exported)
     r = t.translate_with_report("猫看狗。", to="zh")
     assert r.warnings and "already looks like 'zh'" in r.warnings[0]
-    seg = _Segment(["<2zh>"], {"<ph1>": "https://a.org"}, [], "see https://a.org 12")
+    seg = _Segment(["<2zh>"], {"<ph1>": "https://a.org"}, [], "see https://a.org 12", "zh")
     text, warnings = t._finish(seg, (t.sp.encode("看 <ph1>", out_type=str), True), "zh")
     assert "https://a.org" in text
     assert any("length limit" in w for w in warnings) and any("numbers" in w for w in warnings)
@@ -50,3 +50,28 @@ def test_command_line(exported, tmp_path, capsys):
     assert out.count("\n") == 3 and out.split("\n")[1] == ""
     settings = json.loads((exported / "settings.json").read_text())
     assert settings["lang"] == "zh" and settings["tags"] == {"en": "<2en>", "zh": "<2zh>"}
+
+
+def echo(t):
+    """Make the translator copy its input, to test everything around the model."""
+    t._run = lambda segments, beam: [(s.pieces[1:], False) for s in segments]
+    return t
+
+
+def test_urls_are_protected_before_sentences_are_split(exported):
+    t = echo(Translator(exported))
+    url = "https://example.com/search?q=test&id=5"
+    out = t.translate_with_report(f"详情请访问{url}了解更多。第二句！", to="en")
+    assert out.text == f"详情请访问{url}了解更多。 第二句！"  # joined as English: a space
+    long = "see " + ", ".join(f"item{i}" for i in range(80)) + " at https://example.com/a,b"
+    t.max_tokens = 20
+    assert "https://example.com/a,b" in t.translate(long, to="zh")
+
+
+def test_input_language_warning_counts_only_letters_of_one_script(exported):
+    import re
+
+    t = Translator(exported)
+    assert t._looks_like("猫看狗", "zh") and not t._looks_like("The cat.", "zh")
+    t._scripts["zh"] = re.compile("[A-Za-zÀ-ÖØ-öø-ÿ]")  # a Latin script that includes English
+    assert not t._looks_like("Hello world", "zh") and not t._looks_like("Hello world", "en")

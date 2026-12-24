@@ -4,8 +4,8 @@
         --out evals/enxx [--glossary-test 500] [--speed 200]
 
 Writes scores.json (chrF and BLEU per direction with the sacreBLEU signatures, glossary hit
-rates, speed, model size), the translations, and worst.txt: the lowest-scoring sentences, for
-a person to read. --hyp-to-other / --hyp-to-en score translations made elsewhere (a
+rates, speed, model size), the translations (hyp.<lang>), and worst.to_<lang>.txt: the
+lowest-scoring sentences of each direction, for a person to read. --hyp-to-other / --hyp-to-en score translations made elsewhere (a
 yardstick system) instead of translating with the model.
 """
 

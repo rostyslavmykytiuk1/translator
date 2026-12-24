@@ -45,7 +45,8 @@ class PrepareError(RuntimeError):
 def _open(path: str):
     # newline="\n": only \n ends a line, so a stray \r inside a sentence cannot shift one
     # file against the other
-    return open(path, encoding="utf-8", errors="replace", newline="\n")
+    # utf-8-sig: a file saved "UTF-8 with BOM" reads the same as plain UTF-8
+    return open(path, encoding="utf-8-sig", errors="replace", newline="\n")
 
 
 def read_pairs(corpus):
@@ -55,6 +56,8 @@ def read_pairs(corpus):
         with _open(corpus.tsv) as fh:
             for n, line in enumerate(fh, 1):
                 parts = line.rstrip("\r\n").split("\t")
+                if not line.strip():
+                    parts = ["", ""]  # a blank line: counted as an empty pair, like two files
                 if len(parts) < 2:
                     raise PrepareError(f"{corpus.tsv} line {n}: expected english<TAB>other")
                 yield parts[0], parts[1], parts[2] if len(parts) > 2 else ""
@@ -98,11 +101,12 @@ def pick_held_out(candidates: np.ndarray, docs: list[str] | None, n_dev: int, n_
     order = rng.permutation(len(by_doc))
     groups = list(by_doc.values())
     dev, test = [], []
-    for k in order:
-        target = dev if len(dev) < n_dev else test if len(test) < n_test else None
-        if target is None:
+    for k in order:  # a document larger than what a set still needs is skipped, not split
+        target, need = (dev, n_dev) if len(dev) < n_dev else (test, n_test)
+        if len(target) >= need:
             break
-        target.extend(groups[k])
+        if len(groups[k]) <= need - len(target):
+            target.extend(groups[k])
     return np.array(sorted(dev), dtype=np.int64), np.array(sorted(test), dtype=np.int64)
 
 
@@ -115,7 +119,8 @@ def add_placeholders(en: str, xx: str, rng: np.random.Generator) -> tuple[str, s
     numbers = rng.choice(len(PLACEHOLDERS), size=len(shared), replace=False)
     for s, k in zip(sorted(shared, key=len, reverse=True), numbers, strict=True):
         pattern = re.compile(r"(?<![A-Za-z0-9])" + re.escape(s) + r"(?![A-Za-z0-9])")
-        en, xx = pattern.sub(PLACEHOLDERS[k], en), pattern.sub(PLACEHOLDERS[k], xx)
+        if pattern.search(en) and pattern.search(xx):  # a longer string may have taken it
+            en, xx = pattern.sub(PLACEHOLDERS[k], en), pattern.sub(PLACEHOLDERS[k], xx)
     return en, xx
 
 
@@ -128,7 +133,9 @@ def _init_worker(rules) -> None:
 
 
 def _chunks(corpora):
-    for ci, corpus in enumerate(corpora):
+    # heavier corpora first: deduplication keeps the first copy of a pair, and so its weight
+    for ci in sorted(range(len(corpora)), key=lambda i: -corpora[i].weight):
+        corpus = corpora[ci]
         chunk = []
         for pair in read_pairs(corpus):
             chunk.append(pair)
@@ -174,7 +181,7 @@ def prepare(cfg: Config, out_dir: str | Path | None = None, seed: int = 1234) ->
     work = out / "work"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
-    threads = cfg.data.threads or os.cpu_count() or 1
+    threads = cfg.data.threads or min(32, len(os.sched_getaffinity(0)))
     rng = np.random.default_rng(seed)
     started = time.time()
     scripts = {c: re.compile(cfg.languages[c].script) for c in ("en", lang)}
@@ -259,7 +266,6 @@ def prepare(cfg: Config, out_dir: str | Path | None = None, seed: int = 1234) ->
             files["dev.xx"].write(clean(xx) + "\n")
     for f in files.values():
         f.close()
-    n_dev = len(dev_pairs) if own_dev else len(dev)
 
     # 4. tokenizer
     vocab_size = cfg.data.vocab_size or vocab_for_pairs(n_pairs)
@@ -269,6 +275,18 @@ def prepare(cfg: Config, out_dir: str | Path | None = None, seed: int = 1234) ->
     tok = Tokenizer(out / "spm.model")
     if len(tok) > 65535:
         raise PrepareError("vocabularies over 65,535 pieces are not supported")
+    held_sizes = {}
+    for part in ("dev", "test"):  # held-out pairs get the same length limit as training pairs
+        files_ = [out / f"{part}.en", out / f"{part}.{lang}"]
+        en_lines, xx_lines = (f.read_text(encoding="utf-8").split("\n")[:-1] for f in files_)
+        keep_ = [k for k, (a, b) in enumerate(zip(en_lines, xx_lines, strict=True))
+                 if max(len(tok.encode(a)), len(tok.encode(b))) <= cfg.data.max_tokens]
+        if len(keep_) < len(en_lines):
+            counts[f"dropped from the {part} set: longer than {cfg.data.max_tokens} tokens"] = \
+                len(en_lines) - len(keep_)
+            for f, lines_ in zip(files_, (en_lines, xx_lines), strict=True):
+                f.write_text("".join(lines_[k] + "\n" for k in keep_), encoding="utf-8")
+        held_sizes[part] = len(keep_)
 
     # 5. encode the training pairs (some with placeholders), then length and ratio limits
     lengths = {"en": array("i"), lang: array("i")}
@@ -320,8 +338,8 @@ def prepare(cfg: Config, out_dir: str | Path | None = None, seed: int = 1234) ->
         "lang": lang,
         "train_pairs": len(keep),
         "train_rows": len(rows),
-        "dev_pairs": n_dev,
-        "test_pairs": len(test),
+        "dev_pairs": held_sizes["dev"],
+        "test_pairs": held_sizes["test"],
         "vocab_size": len(tok),
         "median_length_ratio": round(float(np.exp(median)), 3),
         "tokens": {"en": int(len_en[keep].sum()), lang: int(len_xx[keep].sum())},

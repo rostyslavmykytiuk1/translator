@@ -44,3 +44,34 @@ def test_ctranslate2_computes_what_pytorch_computes(size, tmp_path):
     batch = torch.tensor([s + [3] + [0] * (width - len(s) - 1) for s in srcs])
     ours = model.greedy(batch, 2, 3, 20)
     assert [[vocab[i] for i in o] for o in ours] == [r.hypotheses[0] for r in greedy]
+
+
+def test_a_failed_check_leaves_the_earlier_export_alone(trained, exported, tmp_path,
+                                                        monkeypatch):
+    import shutil
+
+    from lightmt import export as export_mod
+
+    _, _, final = trained
+    out = tmp_path / "enzh"
+    shutil.copytree(exported, out)
+    before = {p.name: p.stat().st_mtime for p in out.iterdir()}
+    monkeypatch.setattr(export_mod, "check", lambda *a, **k: {"translated": 2, "differ": 1})
+    with pytest.raises(RuntimeError, match="nothing was written"):
+        export_mod.export(final, out)
+    assert {p.name: p.stat().st_mtime for p in out.iterdir()} == before
+
+
+def test_sentence_file_check(trained, tmp_path):
+    from lightmt.export import export
+
+    _, data_dir, final = trained
+    en = (data_dir / "test.en").read_text().splitlines()
+    zh = (data_dir / "test.zh").read_text().splitlines()
+    result = export(final, tmp_path / "out", check_english=en, check_other=zh,
+                    float32_copy=tmp_path / "f32")
+    assert result["float32_sentences"]["translated"] == len(en) + len(zh)
+    assert result["float32_sentences"]["differ"] == 0
+    assert (tmp_path / "f32/settings.json").exists() and (tmp_path / "out/model.bin").exists()
+    settings = __import__("json").loads((tmp_path / "out/settings.json").read_text())
+    assert settings["max_positions"] == 128 and settings["length_ratio"] > 0

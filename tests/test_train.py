@@ -130,3 +130,22 @@ def test_resume_gives_the_same_weights(tmp_path, monkeypatch):
     assert all(torch.equal(a[k], b[k]) for k in a)
     lines = (tmp_path / "b/runs/toy/metrics.jsonl").read_text().splitlines()
     assert [json.loads(x)["update"] for x in lines] == [3, 6]
+
+
+def test_resume_takes_new_batch_settings(tmp_path, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    en, zh = write_corpus(tmp_path / "raw", toy_pairs(200, seed=14))
+    cfg = toy_config(tmp_path, en, zh, **{"train.eval_every": 3, "train.max_updates": 3})
+    prepare(cfg)
+    train_mod.train(cfg, Path(cfg.data.out_dir))
+    cfg.train.max_updates, cfg.train.max_tokens, cfg.train.accum = 6, 400, 2
+    cfg.train.lr = 0.01  # not a resume setting: ignored, with a warning
+    with caplog.at_level(logging.INFO, logger="lightmt"):
+        train_mod.train(cfg, Path(cfg.data.out_dir))
+    log = caplog.text
+    assert "changed on resume: train.max_tokens 800 -> 400" in log
+    assert "ignored on resume" in log and "train.lr" in log
+    state = torch.load(tmp_path / "runs/toy/last.pt", weights_only=False)
+    assert state["state"]["update"] == 6

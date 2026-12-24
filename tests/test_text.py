@@ -82,3 +82,10 @@ def test_shared_strings():
 def test_numbers():
     assert numbers("1,000 or 1000 and 3.5") == numbers("1000、1 000 和 35".replace(" ", ""))
     assert numbers("no digits") == []
+
+
+def test_abbreviations_after_brackets_and_quotes():
+    assert split_sentences("Some fruit (e.g. apples) is sweet. Next.", EN) == [
+        "Some fruit (e.g. apples) is sweet.", "Next."]
+    assert split_sentences('He met ("Dr. Smith") there. Then left.', EN) == [
+        'He met ("Dr. Smith") there.', "Then left."]
