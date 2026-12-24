@@ -45,7 +45,8 @@ def toy_config(tmp: Path, en: Path, zh: Path, **overrides):
     sets = {
         "data.out_dir": str(tmp / "data"), "data.dev_size": 20, "data.test_size": 20,
         "data.max_tokens": 64, "data.vocab_size": 400, "data.tokenizer_sample": 100000,
-        "data.threads": 2, "data.exclude": "[]",
+        "data.threads": 2, "data.exclude": "[]", "data.dev_english": '""',
+        "data.dev_other": '""',
         "model.size": "small", "model.enc_layers": 2, "model.dec_layers": 1,
         "model.d_model": 64, "model.ff": 128, "model.heads": 2, "model.dropout": 0.0,
         "model.max_positions": 128,
