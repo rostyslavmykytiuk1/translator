@@ -407,7 +407,7 @@ outputs = t.translate_many(["First text.", "Second text."], to="en")   # faster 
 - Splits text into lines, sentences and, for very long sentences, clauses. Then it joins the translations back in the same layout.
 - Keeps URLs, e-mail addresses and `exact` glossary terms unchanged by passing them as placeholders.
 - Warns when:
-  - numbers differ between input and output;
+  - numbers written in digits differ between input and output (a number written as a word on one side and in digits on the other, such as "nine" and "9", also gives this warning: check it, it is often fine);
   - a glossary term is missing from the output;
   - a URL or placeholder was lost;
   - an output reached the length limit;
