@@ -79,3 +79,9 @@ def test_case_rules_per_word_and_for_exact_entries():
     assert [m.target for m in g.apply("we love new york", "en", EN)[1]] == ["纽约"]
     text, matches = g.apply("Invoice due, invoice paid.", "en", EN)
     assert text == "<ph1> due, <ph2> paid." and len(matches) == 2
+
+
+def test_exact_entries_with_long_capitals():
+    g = Glossary([Entry("ßa", "x", exact=True)])
+    assert g.apply("ßa und Sa", "en", EN)[0] == "<ph1> und Sa"
+    assert g.apply("SSa", "en", EN)[0] == "<ph1>"

@@ -41,3 +41,11 @@ def test_evaluate_end_to_end(trained, exported, tmp_path):
                   "--other", str(data_dir / "test.zh"), "--out", str(tmp_path / "eval2"),
                   "--hyp-to-other", str(hyp)])
     assert other["to_zh"]["chrf"] == 100.0
+
+
+def test_sample_term_never_crosses_a_space():
+    rng = np.random.default_rng(0)
+    zh = vars(LanguageConfig(script="[\u4e00-\u9fff]", spaces=False))
+    for _ in range(30):
+        term = sample_term("我爱 猫狗", zh, rng, ["▁我", "爱", "▁猫", "狗"])
+        assert term in {"我爱", "猫狗"}

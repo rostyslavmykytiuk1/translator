@@ -66,8 +66,12 @@ def sample_term(ref: str, rules: dict, rng: np.random.Generator, pieces=None) ->
     if pieces is None:
         pieces = list(ref)
     units = [p.replace("\u2581", "") for p in pieces]
-    spans = {"".join(units[a:a + n]) for a in range(len(units)) for n in (1, 2, 3)}
-    spans = sorted(t for t in spans if len(t) >= 2 and script.fullmatch(t))
+    spans = set()
+    for a in range(len(units)):
+        for n in (1, 2, 3):  # never across a space: only the first token may start a word
+            if a + n <= len(units) and not any(p.startswith("\u2581") for p in pieces[a + 1:a + n]):
+                spans.add("".join(units[a:a + n]))
+    spans = sorted(t for t in spans if len(t) >= 2 and script.fullmatch(t) and t in ref)
     return spans[int(rng.integers(0, len(spans)))] if spans else None
 
 

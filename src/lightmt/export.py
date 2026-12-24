@@ -140,7 +140,7 @@ def check(model: Transformer, tok: Tokenizer, ct2_dir: Path, sentences: list[lis
         idx = order[start:start + 64]
         limit = min(int(1.5 * max(len(sentences[i]) for i in idx)) + 10, positions - 1)
         res = translator.translate_batch([sentences[i] for i in idx], beam_size=1,
-                                         max_decoding_length=limit)
+                                         max_decoding_length=limit, min_decoding_length=0)
         if not compare:
             continue
         hyps = [[tok.piece_id(p) for p in r.hypotheses[0]] for r in res]
@@ -151,8 +151,9 @@ def check(model: Transformer, tok: Tokenizer, ct2_dir: Path, sentences: list[lis
         src_w, tgt_w = max(map(len, srcs)), max(map(len, wanted))
         src = torch.tensor([x + [PAD_ID] * (src_w - len(x)) for x in srcs])
         tgt_in = torch.tensor([[BOS_ID] + w[:-1] + [PAD_ID] * (tgt_w - len(w)) for w in wanted])
-        with torch.no_grad():
-            best = model(src, tgt_in).argmax(-1)
+        with torch.no_grad():  # 16 rows at a time: full logits are rows x length x vocab
+            best = torch.cat([model(src[r:r + 16], tgt_in[r:r + 16]).argmax(-1)
+                              for r in range(0, len(idx), 16)])
         for k, (i, w) in enumerate(zip(idx, wanted, strict=True)):
             if best[k, : len(w)].tolist() != w:
                 differ += 1

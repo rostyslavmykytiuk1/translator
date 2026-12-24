@@ -60,14 +60,15 @@ def _pattern(term: str, rules: Any, exact: bool = False) -> re.Pattern:
     flags = re.IGNORECASE
     if exact or any(c.isupper() for w in term.split() for c in w[1:]):
         flags = 0
-        if exact and term[0].islower():
-            body = f"[{re.escape(term[0])}{re.escape(term[0].upper())}]" + re.escape(term[1:]) \
-                .replace(r"\ ", r"\s+")
+        if exact and term[0].islower():  # upper/title case may be longer: "ß" -> "SS"
+            first = {term[0], term[0].upper(), term[0].title()}
+            body = "(?:" + "|".join(re.escape(c) for c in sorted(first)) + ")" + \
+                re.escape(term[1:]).replace(r"\ ", r"\s+")
     return re.compile(r"(?<!\w)" + body + r"(?!\w)", flags)
 
 
 def _keys(text: str, spaces: bool) -> set[str]:
-    return set(re.findall(r"\w+", text.lower())) if spaces else set(text)
+    return set(re.findall(r"\w+", text.casefold())) if spaces else set(text)  # "SS" = "ß"
 
 
 class Glossary:
@@ -84,7 +85,8 @@ class Glossary:
             for e in sorted(self.entries, key=lambda e: len(e.en if src == "en" else e.other),
                             reverse=True):
                 term = e.en if src == "en" else e.other
-                first = (re.findall(r"\w+", term.lower()) or [term[:1]])[0] if spaces else term[0]
+                first = (re.findall(r"\w+", term.casefold()) or [term[:1]])[0] if spaces \
+                    else term[0]
                 index.setdefault(first, []).append((e, _pattern(term, src_rules, e.exact)))
             self._index[(src, spaces)] = index
         return self._index[(src, spaces)], spaces
