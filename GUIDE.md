@@ -83,7 +83,7 @@ cd ~/lightmt && scripts/selftest.sh               # must end with "self-test pas
 source .venv/bin/activate                         # do this in every new terminal
 ```
 
-The self-test runs all tests and then prepares, trains, exports and translates a tiny toy corpus, with the network cut off. It takes about two minutes.
+The self-test runs all tests and then prepares, trains, exports and translates a tiny toy corpus, with the network cut off. It takes about a minute.
 
 ### Check that the GPU is visible
 

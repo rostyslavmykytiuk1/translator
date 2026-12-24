@@ -139,23 +139,23 @@ With 8-bit weights the default exports to about 60 MB and the largest size to ab
 
 Your data selects the largest size, for the best quality. If speed matters more than the last bit of quality, the default size can be set in the config.
 
-Training time on an RTX 3090, to be confirmed in the Chinese test: about 17 hours per 100,000 updates for the default size, and about 45 hours per 100,000 updates for the largest, so about 4 days for its 200,000. The early stop can end it sooner, and any snapshot can be exported and used.
+Training time, measured with `lightmt.tools.benchmark` and in the Chinese test: on an RTX 3090 about 0.6 s per update for the largest size (about 34 hours for its 200,000 updates, 9 GB of GPU memory with the default batch setting) and 0.32 s for the default size (about 9 hours for 100,000); on an A100 0.27 s per update for the largest size (about 15 hours). The early stop can end it sooner, and any snapshot can be exported and used.
 
 Disk for your data: about 50 GB free (prepared copies of the data, snapshots, installed packages).
 
 ## 6. English–Chinese test
 
-Purpose: prove the whole pipeline at the scale of your data, the largest size on 10–15 million pairs, before you train on it.
+Purpose: prove the whole pipeline at the scale of your data, the largest size on millions of pairs, before you train on it.
 
-- **Training data:** about 10–15 million pairs from the [UN Parallel Corpus v1.0](https://www.un.org/dgacm/en/content/uncorpus): free to use with citation (Ziemski et al. 2016), under the UN disclaimer. Its text is formal, so a general-domain set is added (candidates: ParaCrawl's English–Chinese release, WikiMatrix), each set's terms checked before download. The Chinese test model is not part of the product and is never shipped.
+- **Training data:** 14 million pairs read: 6 million from the [UN Parallel Corpus v1.0](https://www.un.org/dgacm/en/content/uncorpus) (free to use with citation, Ziemski et al. 2016, under the UN disclaimer), 8 million from ParaCrawl v9 English–Chinese (CC0 for the collection; the texts keep their own copyright) for general text, and News Commentary v16 counted twice; 8.4 million remain after cleaning. The Chinese test model is not part of the product and is never shipped.
 - **Evaluation data:** FLORES-200 devtest, 1,012 sentences of general text, from its original public release (CC BY-SA 4.0; evaluation only, never training, never in an archive). Its dev part chooses snapshots, devtest gives the final score. The maintained FLORES+ copy requires accepting its terms with an account; whether the original download still works is checked first.
 - **Yardstick:** the public OPUS-MT English–Chinese and Chinese–English models, scored by us on FLORES only, with identical sacreBLEU settings, on the rented machine only. They are never shipped and never used to make training data; their licence is taken from their model cards. They were trained on far more data, including UN text, so they are a strong yardstick, not a target to beat.
-- **Run** on one rented GPU (an RTX 3090, or another card if it is cheaper per update): the largest size for 100,000 updates, half of your full run, to fit the credit: about 45 hours. The smaller sizes are checked on the CPU only: they build, train a few hundred steps and export.
-- **Cost:** about $10–14 of the remaining $27 credit, with the same spending guards as the TTS test.
+- **Run** on one rented A100 PCIe 40 GB at $0.44 per hour, the cheapest card per update: the largest size for the full 200,000 updates, the same run as yours, about 15 hours. The smaller sizes are checked on the CPU only: they build, train a few hundred steps and export.
+- **Cost:** about $7–8 of the remaining $27 credit, with the same spending guards as the TTS test.
 
-Pass criteria, fixed before the run (changed only with a written reason; revised after your answers to test the largest size without back-translation):
+Pass criteria, fixed before the run (changed only with a written reason; revised after your answers to test the largest size without back-translation, and for the full run once it fitted the credit):
 
-1. The run completes its 100,000 updates (or stops by the early-stop rule) without errors.
+1. The run completes its 200,000 updates (or stops by the early-stop rule) without errors.
 2. FLORES devtest chrF at least 0.75 × the OPUS-MT yardstick's, in each direction.
 3. The float32 export produces the same greedy tokens as PyTorch on the development set; 8-bit weights stay within 0.5 chrF and 0.5 BLEU of float32 on devtest.
 4. Glossary hit rate of at least 90% with marks, on test sentences containing held-out terms, and clearly higher than the same sentences without marks.
