@@ -1,0 +1,35 @@
+# Defaults for every run. A language file (configs/xx.yaml) sets the other language and
+# the data; command-line --set overrides win over both. Every setting is explained in
+# src/lightmt/config.py.
+
+data:
+  out_dir: data/prepared
+  dev_size: 2000
+  test_size: 2000
+  max_tokens: 250
+  max_ratio: 3.0
+  placeholder_fraction: 0.1
+  vocab_size: 0          # 0 = from the number of pairs: 8k, 16k or 32k
+  tokenizer_sample: 1000000
+
+model:
+  size: auto             # auto picks small, base or large from the number of pairs
+
+terms:
+  fraction: 0.15         # share of training examples with glossary terms
+  max_terms: 3
+  max_words: 3
+  cut_fraction: 0.3
+
+train:
+  run_name: default
+  max_tokens: 6250       # tokens per batch; max_tokens x accum = about 25,000 per update
+  accum: 4
+  lr: 0.0005
+  warmup: 4000
+  max_updates: 0         # 0 = 100,000, or 200,000 for the large size
+  eval_every: 2000
+  patience: 10
+  keep_last: 5
+  precision: bf16
+  num_workers: 4

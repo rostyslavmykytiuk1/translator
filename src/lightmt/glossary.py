@@ -1,0 +1,125 @@
+"""Glossary terms at translation time (PLAN.md section 4.6). Standard library only.
+
+File: UTF-8, one entry per line, `english term<TAB>other term`, and an optional third column
+`exact` for entries that must appear letter for letter. Lines starting with # are comments.
+
+Flexible entries found in a source sentence are appended to it after <term> marks: the model
+was trained to use such terms, adapting their form where the language needs it. Exact
+entries are replaced by a placeholder before translation and inserted after.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from lightmt.text import MAX_PLACEHOLDERS, PLACEHOLDERS, clean, get
+
+
+@dataclass(frozen=True)
+class Entry:
+    en: str
+    other: str
+    exact: bool = False
+
+
+@dataclass
+class Match:
+    target: str  # the term the output must contain
+    exact: bool
+    placeholder: str = ""  # exact entries: the placeholder standing in for the source term
+
+
+def load_glossary(path: str | Path) -> list[Entry]:
+    entries = []
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = [clean(p) for p in line.split("\t")]
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            raise ValueError(f"{path} line {n}: expected english term<TAB>other term")
+        flag = parts[2].lower() if len(parts) > 2 else ""
+        if flag not in ("", "exact"):
+            raise ValueError(f"{path} line {n}: the third column may only be 'exact'")
+        entries.append(Entry(parts[0], parts[1], flag == "exact"))
+    return entries
+
+
+def _pattern(term: str, rules: Any) -> re.Pattern:
+    """English-like languages: whole words, any case. Languages without spaces: substring."""
+    body = re.escape(term).replace(r"\ ", r"\s+")
+    if get(rules, "spaces"):
+        return re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
+    return re.compile(body)
+
+
+def _keys(text: str, spaces: bool) -> set[str]:
+    return set(re.findall(r"\w+", text.lower())) if spaces else set(text)
+
+
+class Glossary:
+    def __init__(self, entries: list[Entry]):
+        self.entries = entries
+        self._index: dict[tuple[str, bool], dict[str, list[tuple[Entry, re.Pattern]]]] = {}
+
+    def _lookup(self, src: str, src_rules: Any):
+        """Entries by the first word (or first character) of their source term, longest
+        term first, so a sentence is matched only against entries that can occur in it."""
+        spaces = bool(get(src_rules, "spaces"))
+        if (src, spaces) not in self._index:
+            index: dict[str, list[tuple[Entry, re.Pattern]]] = {}
+            for e in sorted(self.entries, key=lambda e: len(e.en if src == "en" else e.other),
+                            reverse=True):
+                term = e.en if src == "en" else e.other
+                first = (re.findall(r"\w+", term.lower()) or [term[:1]])[0] if spaces else term[0]
+                index.setdefault(first, []).append((e, _pattern(term, src_rules)))
+            self._index[(src, spaces)] = index
+        return self._index[(src, spaces)], spaces
+
+    def apply(self, text: str, src: str, src_rules: Any, used: int = 0):
+        """Find entries in a source sentence, longest first, without overlaps.
+        Returns (text with exact terms replaced by placeholders, matches)."""
+        index, spaces = self._lookup(src, src_rules)
+        candidates = [c for k in _keys(text, spaces) for c in index.get(k, [])]
+        candidates.sort(key=lambda c: len(c[0].en if src == "en" else c[0].other), reverse=True)
+        found: list[tuple[int, int, Entry]] = []
+        taken = [False] * len(text)
+        for e, pattern in candidates:
+            for m in pattern.finditer(text):
+                if not any(taken[m.start():m.end()]):
+                    found.append((m.start(), m.end(), e))
+                    for i in range(m.start(), m.end()):
+                        taken[i] = True
+        found.sort(key=lambda f: f[0])
+        matches: list[Match] = []
+        pieces, last = [], 0
+        for start, end, e in found:
+            target = e.other if src == "en" else e.en
+            if e.exact and used < MAX_PLACEHOLDERS:
+                ph = PLACEHOLDERS[used]
+                used += 1
+                pieces += [text[last:start], ph]
+                last = end
+                matches.append(Match(target, True, ph))
+            elif all(m.target != target for m in matches if not m.exact):
+                matches.append(Match(target, False))
+        pieces.append(text[last:])
+        return "".join(pieces), matches
+
+
+def term_found(term: str, output: str, rules: Any) -> bool:
+    """Is a flexible term in the output? Words that may change form count by prefix
+    ("card" is found in "cards"); otherwise the whole term must appear."""
+    if not get(rules, "spaces"):
+        return term in output
+    if not get(rules, "word_forms"):
+        return bool(_pattern(term, rules).search(output))
+    words = output.lower().split()
+    words = [w.strip(".,;:!?\"'()[]{}«»“”‘’") for w in words]
+    want = term.lower().split()
+    for i in range(len(words) - len(want) + 1):
+        if all(words[i + k].startswith(w) for k, w in enumerate(want)):
+            return True
+    return False

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Data, runs, exported models and build outputs stay out of version control.
+# The leading "/" limits each rule to the project root.
+/data/
+/runs/
+/exported/
+/dist/
+*.pt

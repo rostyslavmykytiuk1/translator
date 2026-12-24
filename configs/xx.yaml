@@ -1,0 +1,28 @@
+# Your language. Copy this file, fill in the language rules and the data paths, and run
+#   python -m lightmt.prepare --config configs/base.yaml configs/xx.yaml
+#   python -m lightmt.train   --config configs/base.yaml configs/xx.yaml
+# GUIDE.md explains every setting.
+lang: xx                 # a short code for the language: 2-8 lowercase letters
+
+languages:
+  xx:
+    # The letters of the language's script as a regular-expression character class.
+    # Examples: Latin "[A-Za-zÀ-ÖØ-öø-ÿ]", Cyrillic "[\u0400-\u04ff]",
+    # Arabic "[\u0600-\u06ff]", Devanagari "[\u0900-\u097f]", Han "[\u4e00-\u9fff]".
+    script: "[A-Za-z]"
+    min_script_ratio: 0.5    # pairs whose xx side has fewer of these letters are dropped
+    spaces: true             # false if words are not separated by spaces
+    sentence_end: ".!?"      # characters that end a sentence
+    abbreviations: []        # words ending in "." that do not end a sentence, e.g. ["Dr."]
+    word_forms: true         # true if words change form (endings); glossary terms adapt
+    bleu_tokenize: 13a       # 13a for languages with spaces, char for those without
+
+data:
+  out_dir: data/enxx
+  corpora:
+    # Two files with one sentence per line; line N of one is the translation of line N
+    # of the other. Several corpora can be listed; weight 2 counts a corpus twice.
+    - {english: data/raw/train.en, other: data/raw/train.xx, weight: 1}
+
+train:
+  run_name: enxx

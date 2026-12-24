@@ -1,0 +1,28 @@
+# English <-> Chinese: the development test of the whole pipeline (PLAN.md section 6).
+# The data comes from scripts/get_test_data.sh.
+lang: zh
+
+languages:
+  zh:
+    script: "[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]"   # Han characters
+    min_script_ratio: 0.5
+    spaces: false
+    sentence_end: "。！？!?"
+    abbreviations: []
+    word_forms: false
+    bleu_tokenize: zh
+
+data:
+  out_dir: data/enzh
+  corpora:
+    - {english: data/raw/unpc.en, other: data/raw/unpc.zh, limit: 6000000}
+    - {english: data/raw/paracrawl.en, other: data/raw/paracrawl.zh, limit: 8000000}
+    - {english: data/raw/news.en, other: data/raw/news.zh, weight: 2}
+  dev_english: data/raw/flores/dev.en    # FLORES dev chooses the snapshots ...
+  dev_other: data/raw/flores/dev.zh
+  exclude:                               # ... and devtest gives the final score
+    - data/raw/flores/devtest.en
+    - data/raw/flores/devtest.zh
+
+train:
+  run_name: enzh
