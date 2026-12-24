@@ -175,7 +175,7 @@ Acme Ltd.	(the company name in your language)	exact
 
 - **Normal entries** are used in the output, and the translator may adapt their form to the sentence (for example a plural ending).
 - **Entries marked `exact`** always appear letter for letter as written. Use this for names and codes that must never change.
-- **Matching the input:** a term written in lowercase is found in any case ("invoice" matches "Invoice"); a term with a capital letter only as written, so an entry `US` does not match the word "us". In languages with spaces only whole words match; in languages without spaces the term is found anywhere. The longest term wins where entries overlap.
+- **Matching the input:** terms are found in any case ("Invoice" matches "invoice"), except terms with a capital letter after the first one ("US", "iPhone"), which match only as written, so an entry `US` does not match the word "us". In languages with spaces only whole words match; in languages without spaces the term is found anywhere. The longest term wins where entries overlap.
 
 The glossary is used at translation time (step 6). It is not needed for training: the model learns during training how to use glossary terms in general.
 
@@ -324,7 +324,7 @@ eval at 50000: dev loss 2.411, chrF en_xx 52.10, xx_en 55.32 (best 53.71)
 
 Stop with `pkill -f "[l]ightmt.train"`. To continue, run the same training command again. It continues from `runs/enxx/last.pt`, the state saved at the last evaluation, with the same data order as an uninterrupted run; only the updates since that evaluation are repeated.
 
-A resumed run keeps the settings it started with, except five you may change: `train.max_tokens` and `train.accum` (for example after running out of GPU memory), `train.num_workers`, `train.max_updates` and `train.patience`. The log lists every other setting that differs and is ignored; to change those, start a new run with a new `train.run_name`.
+A resumed run keeps the settings it started with, except five you may change: `train.max_tokens` and `train.accum` (for example after running out of GPU memory), `train.num_workers`, `train.max_updates` and `train.patience`. Each of these takes the value given on the resume command; one not given keeps the run's own value. The log lists every other setting that differs and is ignored; to change those, start a new run with a new `train.run_name`.
 
 To train longer than planned, run the same command again with a higher `--set train.max_updates=...`. If the early stop ended the run, raise `train.patience` as well.
 

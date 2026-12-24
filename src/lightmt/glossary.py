@@ -49,12 +49,12 @@ def load_glossary(path: str | Path) -> list[Entry]:
 
 
 def _pattern(term: str, rules: Any) -> re.Pattern:
-    """Languages with spaces: whole words; a term written in lowercase matches any case,
-    a term with a capital letter only as written (so "US" does not match "us").
-    Languages without spaces: substring."""
+    """Languages with spaces: whole words, in any case, except a term with a capital letter
+    after its first character ("US", "iPhone"), which matches only as written, so "US" does
+    not match "us". Languages without spaces: substring."""
     body = re.escape(term).replace(r"\ ", r"\s+")
     if get(rules, "spaces"):
-        flags = 0 if any(c.isupper() for c in term) else re.IGNORECASE
+        flags = 0 if any(c.isupper() for c in term[1:]) else re.IGNORECASE
         return re.compile(r"(?<!\w)" + body + r"(?!\w)", flags)
     return re.compile(body)
 

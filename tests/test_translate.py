@@ -75,3 +75,11 @@ def test_input_language_warning_counts_only_letters_of_one_script(exported):
     assert t._looks_like("猫看狗", "zh") and not t._looks_like("The cat.", "zh")
     t._scripts["zh"] = re.compile("[A-Za-zÀ-ÖØ-öø-ÿ]")  # a Latin script that includes English
     assert not t._looks_like("Hello world", "zh") and not t._looks_like("Hello world", "en")
+
+
+def test_every_url_of_a_long_line_survives(exported):
+    t = echo(Translator(exported))
+    line = "".join(f"第{i}句见https://a.cn/{i}?b={i}。" for i in range(11))
+    out = t.translate_with_report(line, to="en")
+    assert all(f"https://a.cn/{i}?b={i}" in out.text for i in range(11))
+    assert not [w for w in out.warnings if "lost" in w]

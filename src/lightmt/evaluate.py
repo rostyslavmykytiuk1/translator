@@ -5,8 +5,9 @@
 
 Writes scores.json (chrF and BLEU per direction with the sacreBLEU signatures, glossary hit
 rates, speed, model size), the translations (hyp.<lang>), and worst.to_<lang>.txt: the
-lowest-scoring sentences of each direction, for a person to read. --hyp-to-other / --hyp-to-en score translations made elsewhere (a
-yardstick system) instead of translating with the model.
+lowest-scoring sentences of each direction, for a person to read. --hyp-to-other and
+--hyp-to-en score translations made elsewhere (a yardstick system) instead of translating
+with the model.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ PUNCTUATION = ".,;:!?\"'()[]{}«»“”‘’"
 
 
 def read_lines(path: str | Path) -> list[str]:
-    return Path(path).read_text(encoding="utf-8").rstrip("\n").split("\n")
+    return Path(path).read_text(encoding="utf-8-sig").rstrip("\n").split("\n")
 
 
 def score(hyps: list[str], refs: list[str], rules: dict) -> dict:

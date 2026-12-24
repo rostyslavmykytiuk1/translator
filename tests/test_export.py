@@ -57,9 +57,12 @@ def test_a_failed_check_leaves_the_earlier_export_alone(trained, exported, tmp_p
     shutil.copytree(exported, out)
     before = {p.name: p.stat().st_mtime for p in out.iterdir()}
     monkeypatch.setattr(export_mod, "check", lambda *a, **k: {"translated": 2, "differ": 1})
+    copy = tmp_path / "f32"
+    shutil.copytree(exported, copy)
     with pytest.raises(RuntimeError, match="nothing was written"):
-        export_mod.export(final, out)
+        export_mod.export(final, out, float32_copy=copy)
     assert {p.name: p.stat().st_mtime for p in out.iterdir()} == before
+    assert (copy / "settings.json").exists()  # the earlier float32 copy is untouched too
 
 
 def test_sentence_file_check(trained, tmp_path):

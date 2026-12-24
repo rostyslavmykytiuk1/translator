@@ -41,13 +41,15 @@ Text in your field is worth several times as many general pairs, so several file
 ## 3. Design overview
 
 ```
-your text ─► paragraphs ─► sentences ─► normalize ─► URLs, e-mails to placeholders ─► glossary terms marked
-                                                                                            │
-                                                         SentencePiece tokens + target tag <2en> or <2xx>
-                                                                                            ▼
-                                  Transformer encoder–decoder (one model, both directions), beam search
-                                                                                            ▼
-translated text ◄─ paragraphs rejoined ◄─ sentences joined ◄─ placeholders restored ◄─ detokenize
+your text ─► lines ─► normalize ─► URLs, e-mails protected ─► sentences ─► placeholders
+                                                                                  │
+                                                                     glossary terms appended
+                                                                                  │
+                                       SentencePiece tokens + target tag <2en> or <2xx>
+                                                                                  ▼
+                        Transformer encoder–decoder (one model, both directions), beam search
+                                                                                  ▼
+translated text ◄─ lines rejoined ◄─ sentences joined ◄─ placeholders restored ◄─ detokenize
 ```
 
 - **Tokenizer: SentencePiece**, one shared vocabulary for both languages, trained on your data. It needs no word boundaries or language rules, so it handles any script, including languages written without spaces. Text keeps its capitals and punctuation, including full-width punctuation.
@@ -113,7 +115,7 @@ Decided with you: every entry is **flexible** (the translator may change the ter
 - **Training:** about 15% of training examples get one to three terms: random phrases of one to three words (one to three tokens in languages written without spaces) from the reference translation, appended after `<term>`.
 - **Word forms:** for a target language whose words change form (set per language), some training terms lose their last one or two letters, so the model learns that a term is a base form it may adapt; hits are counted by prefix ([Bergmanis and Pinnis 2021](https://aclanthology.org/2021.eacl-main.271/)).
 - **Exact entries:** the source term is replaced by a placeholder before translation and the exact target term is inserted after, which guarantees the term at the cost of grammatical agreement. The model learns to copy placeholders from training pairs in which the same string (a name, a code, a URL) appears on both sides and is replaced by a placeholder.
-- **Matching:** longest match first; English case-insensitive on word boundaries; languages written without spaces by substring.
+- **Matching:** longest match first; in languages with spaces whole words in any case, except terms with a capital after the first letter ("US", "iPhone"), which match only as written; languages written without spaces by substring.
 - **Testing:** test terms come from held-out test sentences, so the model never saw them as terms.
 
 ### 4.7 Evaluation

@@ -173,3 +173,11 @@ def test_heavier_corpus_keeps_its_weight_through_deduplication(tmp_path):
     assert stats["counts"]["dropped: duplicate"] == 50
     # the 50 shared pairs keep weight 3 (not 1) unless held out; without the fix: 0 extra rows
     assert stats["train_rows"] - stats["train_pairs"] >= 2 * 25
+
+
+def test_held_out_sets_from_small_documents(tmp_path):
+    tsv = tmp_path / "pairs.tsv"
+    pairs = toy_pairs(700, seed=12)
+    tsv.write_text("".join(f"{a}\t{b}\td{i // 7}\n" for i, (a, b) in enumerate(pairs)))
+    stats = prepare(toy_config(tmp_path, tsv, tsv, **{"data.corpora": f"[{{tsv: {tsv}}}]"}))
+    assert 14 <= stats["dev_pairs"] <= 20 and 14 <= stats["test_pairs"] <= 20

@@ -149,3 +149,34 @@ def test_resume_takes_new_batch_settings(tmp_path, monkeypatch, caplog):
     assert "ignored on resume" in log and "train.lr" in log
     state = torch.load(tmp_path / "runs/toy/last.pt", weights_only=False)
     assert state["state"]["update"] == 6
+
+
+def test_resume_from_an_older_checkpoint_rescales_the_epoch(tmp_path, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    en, zh = write_corpus(tmp_path / "raw", toy_pairs(200, seed=15))
+    cfg = toy_config(tmp_path, en, zh, **{"train.eval_every": 3, "train.max_updates": 3})
+    prepare(cfg)
+    train_mod.train(cfg, Path(cfg.data.out_dir))
+    last = tmp_path / "runs/toy/last.pt"
+    state = torch.load(last, weights_only=False)
+    del state["state"]["n_batches"]  # as written by the first version of the code
+    torch.save(state, last)
+    cfg.train.max_updates, cfg.train.max_tokens = 5, 400
+    with caplog.at_level(logging.INFO, logger="lightmt"):
+        train_mod.train(cfg, Path(cfg.data.out_dir))
+    assert "continuing this epoch at batch" in caplog.text
+
+
+def test_resume_without_a_setting_keeps_the_runs_value(tmp_path, monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    en, zh = write_corpus(tmp_path / "raw", toy_pairs(200, seed=16))
+    cfg = toy_config(tmp_path, en, zh, **{"train.eval_every": 3, "train.max_updates": 3,
+                                          "train.max_tokens": 700})
+    prepare(cfg)
+    train_mod.train(cfg, Path(cfg.data.out_dir))
+    cfg.train.max_tokens = 6250  # the default: as if not given on the resume command
+    train_mod.train(cfg, Path(cfg.data.out_dir))
+    saved = torch.load(tmp_path / "runs/toy/last.pt", weights_only=False)["config"]
+    assert "max_tokens: 700" in saved

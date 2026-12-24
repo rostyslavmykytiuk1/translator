@@ -28,6 +28,7 @@ from omegaconf import OmegaConf
 
 from lightmt.config import (
     Config,
+    TrainConfig,
     config_from_yaml,
     config_to_yaml,
     load_config,
@@ -193,13 +194,18 @@ def train(cfg: Config, data_dir: Path) -> Path:
     get_logger(run_dir / "train.log")
     last = run_dir / "last.pt"
     state = None
+    old_max_tokens = tc.max_tokens
     if last.exists():  # resume: the run's own config wins, except for RESUME_SETTINGS
         state = torch.load(last, map_location="cpu", weights_only=False)
         saved = config_from_yaml(state["config"])
         new = _flat(OmegaConf.to_container(OmegaConf.structured(cfg)))
         old = _flat(OmegaConf.to_container(OmegaConf.structured(saved)))
-        for key in RESUME_SETTINGS:
-            setattr(saved.train, key, getattr(tc, key))
+        old_max_tokens = saved.train.max_tokens
+        default = TrainConfig()
+        for key in RESUME_SETTINGS:  # given on resume (not the default): replaces the saved one
+            if getattr(tc, key) != getattr(default, key):
+                setattr(saved.train, key, getattr(tc, key))
+        new.update({f"train.{k}": getattr(saved.train, k) for k in RESUME_SETTINGS})
         changed = [f"{k} {old[k]} -> {new[k]}" for k in sorted(new) if new[k] != old.get(k)]
         cfg, tc = saved, saved.train
         log.info("resuming from %s at update %d", last, state["state"]["update"])
@@ -265,7 +271,9 @@ def train(cfg: Config, data_dir: Path) -> Path:
     started, window_tokens, window_loss, window_start = time.time(), 0, 0.0, time.time()
     while not s["done"]:
         batches = make_batches(sizes, tc.max_tokens, tc.seed, s["epoch"])
-        if s["batch"] and s.get("n_batches", len(batches)) != len(batches):
+        if s["batch"] and "n_batches" not in s:  # a checkpoint from before n_batches was kept
+            s["n_batches"] = len(make_batches(sizes, old_max_tokens, tc.seed, s["epoch"]))
+        if s["batch"] and s["n_batches"] != len(batches):
             # max_tokens changed on resume: continue at the same share of the epoch
             s["batch"] = round(s["batch"] * len(batches) / s["n_batches"])
             log.info("batch size changed: continuing this epoch at batch %d of %d", s["batch"],

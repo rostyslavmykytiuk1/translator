@@ -131,11 +131,14 @@ class Transformer(nn.Module):
             x = layer(x, mask)
         return self.enc_norm(x), mask
 
-    def decode(self, tgt_in: torch.Tensor, memory, memory_mask) -> torch.Tensor:
-        """Logits [batch, t, vocab] for every target position."""
+    def decode(self, tgt_in: torch.Tensor, memory, memory_mask,
+               last_only: bool = False) -> torch.Tensor:
+        """Logits [batch, t, vocab] for every target position (or only the last one)."""
         x = self._embed(tgt_in)
         for layer in self.decoder:
             x = layer(x, memory, memory_mask)
+        if last_only:
+            x = x[:, -1:]
         return F.linear(self.dec_norm(x), self.embed.weight)
 
     def forward(self, src, tgt_in):
@@ -150,7 +153,7 @@ class Transformer(nn.Module):
         ys = torch.full((src.shape[0], 1), bos_id, dtype=torch.long, device=src.device)
         done = torch.zeros(src.shape[0], dtype=torch.bool, device=src.device)
         for _ in range(max_len):
-            nxt = self.decode(ys, memory, mask)[:, -1].argmax(-1)
+            nxt = self.decode(ys, memory, mask, last_only=True)[:, -1].argmax(-1)
             nxt = torch.where(done, torch.full_like(nxt, self.pad_id), nxt)
             ys = torch.cat([ys, nxt[:, None]], dim=1)
             done |= nxt == eos_id

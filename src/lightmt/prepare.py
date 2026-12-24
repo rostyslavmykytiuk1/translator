@@ -101,12 +101,14 @@ def pick_held_out(candidates: np.ndarray, docs: list[str] | None, n_dev: int, n_
     order = rng.permutation(len(by_doc))
     groups = list(by_doc.values())
     dev, test = [], []
-    for k in order:  # a document larger than what a set still needs is skipped, not split
-        target, need = (dev, n_dev) if len(dev) < n_dev else (test, n_test)
-        if len(target) >= need:
+    for k in order:  # whole documents; one larger than what both sets still need is skipped
+        g = groups[k]
+        if len(dev) + len(g) <= n_dev:
+            dev.extend(g)
+        elif len(test) + len(g) <= n_test:
+            test.extend(g)
+        if len(dev) >= n_dev and len(test) >= n_test:
             break
-        if len(groups[k]) <= need - len(target):
-            target.extend(groups[k])
     return np.array(sorted(dev), dtype=np.int64), np.array(sorted(test), dtype=np.int64)
 
 

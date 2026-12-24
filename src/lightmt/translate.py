@@ -29,12 +29,14 @@ from lightmt.text import (
     TERM,
     clean,
     join_sentences,
+    mark_protected,
     numbers,
-    protect,
+    placeholders,
     restore,
     split_clauses,
     split_sentences,
     tag,
+    unmark,
 )
 
 
@@ -51,6 +53,7 @@ class _Segment:
     matches: list[Match]
     source: str
     to: str
+    input_cut: bool = False
 
 
 class Translator:
@@ -98,15 +101,15 @@ class Translator:
                 if not line:
                     lines.append(raw)  # blank or whitespace only: returned unchanged
                     continue
-                # URLs and e-mail addresses become placeholders before the line is split, so
-                # their "?", "!" or ":" can never end a sentence or a clause
-                line, mapping = protect(line)
+                # URLs and e-mail addresses become single marks before the line is split, so
+                # their "?", "!" or ":" can never end a sentence or a clause; each segment
+                # then numbers its own placeholders
+                line, originals = mark_protected(line)
                 idx = []
                 for sentence in split_sentences(line, self.languages[src]):
                     for part in split_clauses(sentence, self._too_long):
                         idx.append(len(segments))
-                        own = {ph: v for ph, v in mapping.items() if ph in part}
-                        segments.append(self._segment(part, own, len(mapping), src, to,
+                        segments.append(self._segment(part, originals, src, to,
                                                       terms[n] if terms else []))
                 lines.append(idx)
             layout.append(lines)
@@ -149,15 +152,15 @@ class Translator:
         only_target = sum(1 for c in letters if target.match(c) and not source.match(c))
         return only_target > 0.5 * len(letters)
 
-    def _segment(self, text: str, mapping: dict[str, str], used: int, src: str, to: str,
+    def _segment(self, part: str, originals: list[str], src: str, to: str,
                  extra: list[str]) -> _Segment:
-        """`text` already has placeholders for URLs and e-mail addresses (`mapping`, `used`
-        of them in its line); glossary terms are added here."""
-        mapping = dict(mapping)
-        source = restore(text, mapping)[0]
+        """One sentence or clause, with marks for its line's protected strings (`originals`):
+        they become placeholders here, and glossary terms are added."""
+        text, mapping = placeholders(part, originals)
+        source = unmark(part, originals)
         matches: list[Match] = [Match(t, False) for t in extra]
         if self.glossary is not None:
-            text, found = self.glossary.apply(text, src, self.languages[src], used)
+            text, found = self.glossary.apply(text, src, self.languages[src], len(mapping))
             matches += [m for m in found if m.exact or m.target not in extra]
             for m in matches:
                 if m.exact:
@@ -167,7 +170,8 @@ class Translator:
             if not m.exact:
                 pieces += [TERM] + self.sp.encode(m.target, out_type=str)
         assert len(mapping) <= MAX_PLACEHOLDERS
-        return _Segment(pieces[: self.max_positions - 1], mapping, matches, source, to)
+        cut = len(pieces) > self.max_positions - 1  # only with a very small position table
+        return _Segment(pieces[: self.max_positions - 1], mapping, matches, source, to, cut)
 
     def _run(self, segments: list[_Segment], beam_size: int) -> list[tuple[list[str], bool]]:
         """Translate in batches of similar length; returns (pieces, hit the length limit)."""
@@ -191,6 +195,8 @@ class Translator:
         text = self.sp.decode_pieces(pieces).strip()
         text, missing = restore(text, seg.mapping)
         warnings = []
+        if seg.input_cut:
+            warnings.append(f"input too long for the model and cut: {seg.source!r}")
         if cut:
             warnings.append(f"output reached the length limit and may be cut: {seg.source!r}")
         for ph in missing:
@@ -217,8 +223,9 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     t = Translator(args.model, glossary=args.glossary, threads=args.threads,
                    beam_size=args.beam_size)
-    text = Path(args.input).read_text(encoding="utf-8-sig") if args.input else sys.stdin.read()
-    text = text.replace("\r\n", "\n")  # Windows line ends: the output uses \n throughout
+    # bytes, so a lone "\r" stays inside its line instead of becoming a line break
+    text = Path(args.input).read_bytes().decode("utf-8") if args.input else sys.stdin.read()
+    text = text.removeprefix("\ufeff").replace("\r\n", "\n")  # BOM; Windows line ends
     lines = text.split("\n")
     trailing = lines and lines[-1] == ""
     if trailing:

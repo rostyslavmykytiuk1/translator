@@ -5,13 +5,15 @@ from lightmt.text import (
     clean,
     dedup_key,
     join_sentences,
+    mark_protected,
     numbers,
-    protect,
+    placeholders,
     restore,
     script_ratio,
     shared_strings,
     split_clauses,
     split_sentences,
+    unmark,
 )
 
 EN = _english()
@@ -57,6 +59,10 @@ def test_clauses_split_only_what_is_too_long():
     assert all(len(p) <= 4 for p in split_clauses("abcdefghijkl", lambda x: len(x) > 4))
 
 
+def protect(text, used=0):
+    return placeholders(*mark_protected(text), used)
+
+
 def test_protect_and_restore():
     text, mapping = protect("See https://x.org/a?b=1, mail me@x.org or type <term>.")
     assert text == "See <ph1>, mail <ph2> or type <ph3>."
@@ -66,6 +72,19 @@ def test_protect_and_restore():
     # placeholders continue after the ones already used; URLs stop at non-ASCII text
     text, mapping = protect("访问www.a.cn了解", used=2)
     assert text == "访问<ph3>了解" and mapping == {"<ph3>": "www.a.cn"}
+
+
+def test_restore_never_replaces_twice():
+    text, mapping = protect("Type <ph2> then see http://x.org")
+    assert restore(text, mapping)[0] == "Type <ph2> then see http://x.org"
+
+
+def test_marks_survive_splitting():
+    marked, originals = mark_protected("访问https://a.cn/s?q=1了解！再见。")
+    parts = split_sentences(marked, ZH)
+    assert len(parts) == 2 and unmark(parts[0], originals) == "访问https://a.cn/s?q=1了解！"
+    halves = split_clauses(marked, lambda x: len(x) > 4)  # cuts anywhere: never inside a mark
+    assert unmark("".join(halves), originals) == "访问https://a.cn/s?q=1了解！再见。"
 
 
 def test_more_strings_than_placeholders():

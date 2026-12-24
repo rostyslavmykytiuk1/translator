@@ -135,33 +135,50 @@ def split_clauses(sentence: str, too_long) -> list[str]:
 # ---------------------------------------------------------- placeholders
 
 
-def protect(text: str, used: int = 0) -> tuple[str, dict[str, str]]:
-    """Replace URLs, e-mail addresses and special-token look-alikes by placeholders
-    <ph1>, <ph2>, ... (numbering continues after `used`). Returns the new text and the
-    placeholder -> original mapping. Strings beyond the last placeholder stay as they are,
-    except special-token look-alikes, which are always defused."""
+_MARK_BASE = 0xF0000  # supplementary private-use area: never a sentence or clause mark
+_MARK = re.compile("[\U000F0000-\U000FFFFD]")
+
+
+def mark_protected(text: str) -> tuple[str, list[str]]:
+    """Replace every URL, e-mail address and special-token look-alike by one private-use
+    character, so that splitting into sentences and clauses can never cut through one.
+    Returns the marked text and the originals, in order."""
+    originals: list[str] = []
+
+    def repl(m: re.Match) -> str:
+        originals.append(m.group(0))
+        return chr(_MARK_BASE + len(originals) - 1)
+
+    return _PROTECT.sub(repl, _MARK.sub("\ufffd", text)), originals
+
+
+def unmark(text: str, originals: list[str]) -> str:
+    return _MARK.sub(lambda m: originals[ord(m.group(0)) - _MARK_BASE], text)
+
+
+def placeholders(text: str, originals: list[str], used: int = 0) -> tuple[str, dict[str, str]]:
+    """Turn the marks in one segment into <ph1>, <ph2>, ... (numbering continues after
+    `used`). Returns the text and the placeholder -> original mapping. Strings beyond the
+    last placeholder stay as they are, except special-token look-alikes, which are defused."""
     mapping: dict[str, str] = {}
 
     def repl(m: re.Match) -> str:
+        original = originals[ord(m.group(0)) - _MARK_BASE]
         if len(mapping) + used >= MAX_PLACEHOLDERS:
-            return m.group(0).replace("<", "‹").replace(">", "›") if m.group(0)[0] == "<" \
-                else m.group(0)
+            return original.replace("<", "‹").replace(">", "›") if original[0] == "<" \
+                else original
         ph = PLACEHOLDERS[len(mapping) + used]
-        mapping[ph] = m.group(0)
+        mapping[ph] = original
         return ph
 
-    return _PROTECT.sub(repl, text), mapping
+    return _MARK.sub(repl, text), mapping
 
 
 def restore(text: str, mapping: dict[str, str]) -> tuple[str, list[str]]:
-    """Put the originals back; returns the text and the placeholders missing from it."""
-    missing = []
-    for ph, original in mapping.items():
-        if ph in text:
-            text = text.replace(ph, original)
-        else:
-            missing.append(ph)
-    return text, missing
+    """Put the originals back in one pass (an original that looks like a placeholder is
+    never replaced again); returns the text and the placeholders missing from it."""
+    missing = [ph for ph in mapping if ph not in text]
+    return re.sub(r"<ph\d>", lambda m: mapping.get(m.group(0), m.group(0)), text), missing
 
 
 def shared_strings(a: str, b: str) -> list[str]:

@@ -65,3 +65,8 @@ def test_glossary_file_with_byte_order_mark(tmp_path):
 
 def test_terms_ending_in_punctuation_are_found():
     assert term_found("Acme Inc.", "We met Acme Inc. today", EN)
+
+
+def test_capitalized_headwords_match_any_case():
+    g = Glossary([Entry("Invoice", "发票")])
+    assert [m.target for m in g.apply("Send the invoice.", "en", EN)[1]] == ["发票"]

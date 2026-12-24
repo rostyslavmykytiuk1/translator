@@ -126,12 +126,11 @@ def settings(ckpt: dict, quantization: str) -> dict:
 def check(model: Transformer, tok: Tokenizer, ct2_dir: Path, sentences: list[list[str]],
           compare: bool, threads: int = 4) -> dict:
     """Translate `sentences` (source pieces, tag first) greedily with CTranslate2 and, when
-    `compare`, with PyTorch (on the GPU if there is one): how many token sequences differ."""
+    `compare`, with PyTorch, both on the CPU in float32 (a GPU would add rounding of its
+    own): how many token sequences differ."""
     import ctranslate2
 
     translator = ctranslate2.Translator(str(ct2_dir), device="cpu", intra_threads=threads)
-    device = "cuda" if compare and torch.cuda.is_available() else "cpu"
-    model = model.to(device)
     positions = model.positions.shape[0]
     order = sorted(range(len(sentences)), key=lambda i: len(sentences[i]))
     differ, examples = 0, []
@@ -144,14 +143,14 @@ def check(model: Transformer, tok: Tokenizer, ct2_dir: Path, sentences: list[lis
             continue
         src = [[tok.piece_id(p) for p in sentences[i]] + [EOS_ID] for i in idx]
         width = max(len(x) for x in src)
-        batch = torch.tensor([x + [0] * (width - len(x)) for x in src], device=device)
-        ours = model.greedy(batch, BOS_ID, EOS_ID, limit)
+        batch = torch.tensor([x + [0] * (width - len(x)) for x in src])
+        with torch.no_grad():
+            ours = model.greedy(batch, BOS_ID, EOS_ID, limit)
         for i, r, o in zip(idx, res, ours, strict=True):
             if [tok.vocab[t] for t in o][:limit] != r.hypotheses[0]:
                 differ += 1
                 if len(examples) < 3:
                     examples.append(tok.decode_pieces(sentences[i][1:]))
-    model.to("cpu")
     out = {"translated": len(sentences)}
     if compare:
         out.update(differ=differ, examples=examples)
@@ -175,9 +174,7 @@ def export(checkpoint: str | Path, out_dir: str | Path, quantization: str = "int
     lang = ckpt["lang"]
     fixed = _check_pieces(tok, lang, ["This is a short test sentence."], ["Hello, world!"])
     with tempfile.TemporaryDirectory() as tmp:  # float32 copy, for the checks
-        f32 = Path(float32_copy) if float32_copy else Path(tmp) / "f32"
-        if f32.exists():
-            shutil.rmtree(f32)
+        f32 = Path(tmp) / "f32"
         write_ct2(model, tok.vocab, heads, f32, "float32")
         result = {"float32": check(model, tok, f32, fixed, compare=True)}
         if result["float32"]["differ"]:  # refuse before touching an earlier export
@@ -187,10 +184,13 @@ def export(checkpoint: str | Path, out_dir: str | Path, quantization: str = "int
             result["float32_sentences"] = check(
                 model, tok, f32, _check_pieces(tok, lang, check_english or [],
                                                check_other or []), compare=True, threads=threads)
-        if float32_copy:
+        if float32_copy:  # kept only once the checks have passed
             (f32 / "sentencepiece.model").write_bytes(ckpt["spm"])
             (f32 / "settings.json").write_text(json.dumps(settings(ckpt, "float32"), indent=2,
                                                           ensure_ascii=False))
+            if Path(float32_copy).exists():
+                shutil.rmtree(float32_copy)
+            shutil.move(str(f32), str(float32_copy))
     if out.exists():
         shutil.rmtree(out)
     write_ct2(model, tok.vocab, heads, out, quantization)
