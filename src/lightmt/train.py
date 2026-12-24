@@ -248,6 +248,8 @@ def train(cfg: Config, data_dir: Path) -> Path:
             torch.cuda.set_rng_state(state["rng"]["cuda"])
         if s["done"] and s["update"] < max_updates and s["since_best"] < tc.patience:
             s["done"] = False  # finished earlier, but max_updates was raised
+        if s["update"] >= max_updates:
+            s["done"] = True  # max_updates lowered to where the run is: just finish
     else:
         (run_dir / "config.yaml").write_text(config_to_yaml(cfg))
         (run_dir / "run_info.json").write_text(json.dumps(run_info(data), indent=2))

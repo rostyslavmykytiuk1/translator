@@ -180,3 +180,20 @@ def test_resume_without_a_setting_keeps_the_runs_value(tmp_path, monkeypatch):
     train_mod.train(cfg, Path(cfg.data.out_dir))
     saved = torch.load(tmp_path / "runs/toy/last.pt", weights_only=False)["config"]
     assert "max_tokens: 700" in saved
+
+
+def test_resume_with_a_lower_max_updates_just_finishes(tmp_path, monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    en, zh = write_corpus(tmp_path / "raw", toy_pairs(200, seed=17))
+    cfg = toy_config(tmp_path, en, zh, **{"train.eval_every": 3, "train.max_updates": 9})
+    prepare(cfg)
+    run = tmp_path / "runs/toy"
+    train_mod.train(cfg, Path(cfg.data.out_dir))
+    (run / "final.pt").unlink()
+    state = torch.load(run / "last.pt", weights_only=False)
+    state["state"].update(update=6, done=False)  # as if stopped at update 6 of 9
+    torch.save(state, run / "last.pt")
+    cfg.train.max_updates = 6
+    train_mod.train(cfg, Path(cfg.data.out_dir))
+    assert torch.load(run / "last.pt", weights_only=False)["state"]["update"] == 6
+    assert (run / "final.pt").exists()
