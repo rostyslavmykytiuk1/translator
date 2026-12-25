@@ -80,8 +80,8 @@ On an online Linux x86_64 machine, from a clean commit:
 ```bash
 scripts/build_packages.sh      # -> dist/lightmt-packages
 scripts/build_runtime.sh       # -> dist/lightmt-runtime (needs uv sync --extra cpu)
-REPO=owner/name GITHUB_TOKEN=... TAG=packages-v0.1.0 scripts/publish_packages.sh
-REPO=owner/name GITHUB_TOKEN=... scripts/download_packages.sh downloads/   # ONLY=runtime for one
+REPO=rostyslavmykytiuk1/translator GITHUB_TOKEN=... TAG=packages-v0.1.0 scripts/publish_packages.sh
+REPO=rostyslavmykytiuk1/translator GITHUB_TOKEN=... scripts/download_packages.sh downloads/   # ONLY=runtime for one
 ```
 
 Publishing packs each folder into a tar file, splits it into parts under 2 GB and uploads the parts, their SHA-256 checksums and `HOW-TO-INSTALL.txt` to one release. A re-publish under the same tag replaces every file. Both build scripts refuse uncommitted changes (`ALLOW_DIRTY=1` for a test build) and check that the lightmt wheel holds every source module.
