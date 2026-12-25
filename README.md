@@ -151,8 +151,13 @@ src/lightmt/tools/  vast (rented-GPU helper with spending guards), benchmark, to
 scripts/      package build, install, publish, download and self-test scripts; the Chinese
               test (get_test_data.sh, chinese_test.sh, yardstick_opus_mt.py)
 tests/        pytest suite, CPU only
+speech/       English speech-to-text package (two public models; see speech/README.md)
 data/ runs/ exported/ evals/ dist/   created by the commands, not in version control
 ```
+
+## Speech to text (English)
+
+`speech/` packages two public English speech-to-text models for the CPU, released as `speech-to-text-v0.1.0`: Parakeet TDT-CTC 110M (NVIDIA, CC BY 4.0) for recordings and files, and Moonshine v2 Small (MIT) for live speech. [speech/README.md](speech/README.md) has the comparison table, the install steps and the credits.
 
 ## Licences
 

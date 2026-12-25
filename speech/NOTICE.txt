@@ -1,0 +1,19 @@
+Credits and licences of the speech-to-text package
+
+Parakeet TDT-CTC 110M (models/parakeet-tdt-ctc-110m)
+  Model by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt_ctc-110m
+  Licence: Creative Commons Attribution 4.0 (CC BY 4.0),
+  https://creativecommons.org/licenses/by/4.0/
+  Changes: converted to ONNX and quantized to 8 bits by the sherpa-onnx project
+  (https://github.com/k2-fsa/sherpa-onnx). Credit NVIDIA wherever you ship this model.
+
+Moonshine v2 Small streaming, English (models/moonshine-v2-small-en)
+  Model and runtime by Useful Sensors, Inc. (Moonshine AI), https://github.com/moonshine-ai/moonshine
+  Licence: MIT; the terms are in moonshine-MIT.txt.
+
+Runtimes (in wheels/)
+  sherpa-onnx: Apache License 2.0. moonshine-voice: MIT. Each wheel carries its own licence.
+
+sample.wav
+  One sentence from LibriSpeech (Panayotov et al., 2015), https://www.openslr.org/12/,
+  Creative Commons Attribution 4.0 (CC BY 4.0).
